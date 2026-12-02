@@ -590,7 +590,7 @@ assert.equal(bk.paymentFailure.declineCode, 'insufficient_funds');
 assert.equal(bk.paymentFailure.atBooking, true);
 assert.match(bk.paymentFailure.message, /Insufficient funds.*Try a different card/);
 assert.equal(bk.paymentIntentId, undefined);
-assert.equal(bk.offer, undefined, 'no driver is asked');
+assert.equal(bk.offer?.state, 'pending', 'no driver is asked, and the job is on nobody\'s list');
 
 step('picking another card holds the fare on it and the search goes on');
 await adminSet(`riders/${booker}`, { defaultPaymentMethodId: 'pm_visa' }, true);

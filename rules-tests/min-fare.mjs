@@ -110,7 +110,7 @@ const book = () => addDoc(collection(R.db, 'rides'), {
   waitingPolicy: { freeMinutes: 60, ratePerMinute: 0, maxCharge: 0 },
   timestamps: { createdAt: serverTimestamp() },
 }).then((x) => x.id);
-const askedFirst = async (id) => (await until(async () => { const x = await ride(id); return x.offer?.driverId ? x : null; }, 'first offer')).offer.driverId;
+const askedFirst = async (id) => (await until(async () => { const x = await ride(id); return x.offer?.state === 'asking' ? x : null; }, 'first offer')).offer.driverId;
 const cancelApp = (id) => adminSet(`rides/${id}`, { status: 'cancelled' }, true);
 const phoneJob = (extra) => O.call('createFleetBooking', { customer: { phone: '07700900599', name: 'Ann' }, pickup: PICK, dropoff: DROP, rideType: 'RouteMini', agreedPrice: 12, ...extra });
 

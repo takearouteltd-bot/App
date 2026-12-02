@@ -37,6 +37,8 @@
      offer          {driverId, n, state, at, expiresAt, seconds, km}
                     n counts offers, so a late answer to an old one is
                     ignored. state:
+                      "pending"  just priced, first driver not chosen
+                                 yet (driverId "pending": on nobody's list)
                       "asking"   driverId has until expiresAt to answer
                       "waiting"  nobody to ask yet
                       "open"     everyone in range was asked: a BID JOB, or
@@ -72,6 +74,20 @@ module.exports = (deps) => {
       ride.bidding !== true && !ride.bidJob;
   }
   out.sequentialFor = sequentialFor;
+
+  /**
+   * What a new booking carries from the moment its price is checked until
+   * the first driver is chosen (the promo check and the card hold come in
+   * between, a second or two). The driver app lists any priced job with no
+   * offer on it, so without this every nearby phone showed the job, and
+   * rang, for a moment before the nearest driver was asked (M&S video,
+   * 1 Dec 2026). "pending" is nobody's id: the app shows a one-at-a-time
+   * job only to offer.driverId, and firestore.rules lets only that driver
+   * take it. offerNext replaces it; the per-minute sweep does if that never
+   * ran. A card declined at booking leaves it in place until a new card.
+   * @return {Object} The placeholder offer.
+   */
+  out.pendingOffer = () => ({driverId: "pending", n: 0, state: "pending"});
 
   /**
    * How long a driver has to answer, in seconds. The same floor as the
