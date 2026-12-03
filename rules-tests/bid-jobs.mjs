@@ -207,8 +207,9 @@ const MID = { latitude: 52.3110, longitude: -1.9500, address: 'Plymouth Road, Re
 const EDGE = { latitude: 52.3200, longitude: -1.9500, address: 'Mount Pleasant, Redditch' }; // ~2.2 km
 await place(d1, NEAR); await place(d2, MID); await place(d3, EDGE);
 const s1 = await book();
-r = await until(async () => { const x = await ride(s1); return x.offer?.driverId ? x : null; }, 'first offer');
+r = await until(async () => { const x = await ride(s1); return x.offer?.state === 'asking' ? x : null; }, 'first offer');
 assert.equal(r.offer.driverId, d1, 'the nearest first'); assert.equal(r.offer.state, 'asking'); assert.equal(r.offer.seconds, 6);
+assert.equal(r.offer.n, 1, 'the first offer, after the placeholder that kept it off every other list');
 assert.equal(r.bidJob, undefined, 'a normal job');
 await assert.rejects(updateDoc(doc(D2.db, 'rides', s1), claim(d2)), 'only the driver being asked can take it');
 await updateDoc(doc(D1.db, 'rides', s1), { declinedBy: arrayUnion(d1) });
@@ -269,7 +270,7 @@ await adminSet('config/app', { dispatch: { searchRadiusKm: 3, requestTimeoutSeco
 const t1 = await book();
 await until(async () => (await ride(t1)).offer?.driverId === d1, 'first job to driver 1');
 const t2 = await book();
-r = await until(async () => { const x = await ride(t2); return x.offer?.driverId ? x : null; }, 'second job offered');
+r = await until(async () => { const x = await ride(t2); return x.offer?.state === 'asking' ? x : null; }, 'second job offered');
 assert.equal(r.offer.driverId, d2, 'driver 1 is being asked about the first job, so driver 2 gets the second');
 await adminSet(`rides/${t1}`, { status: 'cancelled' }, true);
 await adminSet(`rides/${t2}`, { status: 'cancelled' }, true);

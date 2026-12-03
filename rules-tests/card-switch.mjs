@@ -590,7 +590,9 @@ assert.equal(bk.paymentFailure.declineCode, 'insufficient_funds');
 assert.equal(bk.paymentFailure.atBooking, true);
 assert.match(bk.paymentFailure.message, /Insufficient funds.*Try a different card/);
 assert.equal(bk.paymentIntentId, undefined);
-assert.equal(bk.offer, undefined, 'no driver is asked');
+// This booking is written already priced, so checkAppFare's placeholder offer
+// is not on it; what matters is that no driver has been asked.
+assert.notEqual(bk.offer?.state, 'asking', 'no driver is asked');
 
 step('picking another card holds the fare on it and the search goes on');
 await adminSet(`riders/${booker}`, { defaultPaymentMethodId: 'pm_visa' }, true);

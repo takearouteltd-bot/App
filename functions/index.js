@@ -4469,7 +4469,12 @@ async function checkAppFare(rideId, ride) {
   // times the code's percentage; the code itself is checked next.
   const discountAmount = Math.round(fare.subtotal * discount * 100) / 100;
   check.discountAmount = discountAmount;
+  // One driver at a time: on nobody's list until the first driver is chosen
+  // (appOffers.pendingOffer), in the same write that lets drivers see it.
+  const held = appOffers.sequentialFor(ride) && !ride.offer ?
+    {offer: appOffers.pendingOffer()} : {};
   await db.collection("rides").doc(rideId).update({
+    ...held,
     "pricing": "checked",
     "priceCheck": check,
     "fareEstimate": price,
