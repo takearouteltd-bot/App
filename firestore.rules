@@ -823,6 +823,11 @@ service cloud.firestore {
           resource.data.driverId == request.auth.uid ||
           (resource.data.get("fleetId", null) is string &&
             fleetStaffOf(resource.data.fleetId)) ||
+          /* A job another office booked (the National booking centre, or a
+             fleet on the network) that this fleet's driver took: the server
+             notes the driver's fleet on it (tagNetworkJobs). */
+          (resource.data.get("driverFleetId", null) is string &&
+            fleetStaffOf(resource.data.driverFleetId)) ||
           (resource.data.status == "searching" &&
             get(/databases/$(database)/documents/drivers/$(request.auth.uid))
               .data.get("approved", false) == true)
@@ -845,7 +850,7 @@ service cloud.firestore {
            the server's too (functions/appOffers.js). */
         !("bidJob" in request.resource.data) &&
         !request.resource.data.keys().hasAny(["offer", "askedDrivers", "missedBy",
-          "declinedEarlier", "gaveBackBy"]) &&
+          "declinedEarlier", "gaveBackBy", "driverFleetId"]) &&
         /* A destination change, an extended trip and what they do to the
            card hold are the server's (functions/destinationChange.js): a
            booking that arrived with them would be charged by them. */
