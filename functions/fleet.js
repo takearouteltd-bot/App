@@ -2966,6 +2966,67 @@ module.exports = (deps) => {
       address: placeLine(p)};
   }
 
+  /* A CUSTOMER'S JOBS ELSEWHERE (M&S, Dec 2026): "national booking centre
+     needs to have customers history so that will help them to price a job;
+     same number I typed from a fleet is showing no history". The office's
+     own jobs for a number are read by its portal directly. This adds what
+     the rules keep from it:
+     - the national desk sees that number's phone bookings with every fleet;
+     - a fleet sees that number's bookings with the national desk (never
+       another fleet's: those prices and customers stay that fleet's).
+     Only what the history list and the price shortcut show is sent. */
+  const HISTORY_ELSEWHERE = 300;
+  out.fleetCustomerHistory = functions.https.onCall(async (data, context) => {
+    const me = await assertFleetManager(context, false);
+    const phone = toE164(data && data.phone) || "";
+    if (!phone) return {rides: [], capped: false};
+    const byNumber = (q) => q.where("customer.phone", "==", phone)
+        .limit(HISTORY_ELSEWHERE).get();
+    let snaps;
+    if (isNationalDesk(me.fleet)) {
+      snaps = [await byNumber(db.collection("rides"))];
+    } else {
+      const desks = await db.collection("fleets")
+          .where("nationalDesk", "==", true).get();
+      snaps = await Promise.all(desks.docs
+          .filter((f) => f.id !== me.fleetId &&
+            f.data().status !== "suspended").slice(0, 3)
+          .map((f) => byNumber(db.collection("rides")
+              .where("fleetId", "==", f.id))));
+    }
+    const num = (v) => typeof v === "number" ? v : null;
+    const place = (p) => p ? {address: p.address || "",
+      latitude: num(p.latitude), longitude: num(p.longitude)} : null;
+    const rides = [];
+    snaps.forEach((s) => s.docs.forEach((doc) => {
+      const r = doc.data();
+      if (r.source !== "phone" || r.fleetId === me.fleetId ||
+          typeof r.fleetId !== "string") {
+        return;
+      }
+      const fare = r.fare || {};
+      const ts = r.timestamps || {};
+      rides.push({
+        id: doc.id, elsewhere: true, source: "phone",
+        fleetId: r.fleetId, fleetName: r.fleetName || "",
+        bookedVia: r.bookedVia || null,
+        status: r.status || "", cancelledBy: r.cancelledBy || null,
+        cancelReason: r.cancelReason || null,
+        rideType: r.rideType || "", currency: r.currency || "GBP",
+        pickupLocation: place(r.pickupLocation),
+        dropoffLocation: place(r.dropoffLocation),
+        stops: (r.stops || []).map(place).filter(Boolean),
+        fare: {total: Number(fare.total) || 0,
+          fullTotal: Number(fare.fullTotal) || 0,
+          agreedPrice: fare.agreedPrice === true},
+        pickupAt: toMillis(r.pickupAt) ||
+          (typeof r.pickupAt === "string" ? r.pickupAt : null),
+        timestamps: {createdAt: toMillis(ts.createdAt)},
+      });
+    }));
+    return {rides, capped: snaps.some((s) => s.size >= HISTORY_ELSEWHERE)};
+  });
+
   /* Distance, time and the fare for each vehicle class, for the booking
      form. */
   out.quoteFleetBooking = functions.https.onCall(async (data, context) => {
@@ -4625,8 +4686,17 @@ module.exports = (deps) => {
       .onUpdate(async (change) => {
         const before = change.before.data();
         const after = change.after.data();
-        if (after.source !== "phone" || !onNetwork(after) ||
-            !after.driverId || before.driverId === after.driverId ||
+        if (after.source !== "phone" || !onNetwork(after)) return null;
+        // Given back: the driver's own fleet stops seeing it (driverFleetId,
+        // below) until someone takes it again.
+        if (!after.driverId) {
+          if (before.driverId && after.driverFleetId) {
+            await change.after.ref.update(
+                {driverFleetId: FieldValue.delete()});
+          }
+          return null;
+        }
+        if (before.driverId === after.driverId ||
             after.status !== "accepted") {
           return null;
         }
@@ -4639,7 +4709,13 @@ module.exports = (deps) => {
           outside: true, fleetId,
           fleetName: fleetId ? d.fleetName || null : null,
           at: FieldValue.serverTimestamp(),
-        } : FieldValue.delete()});
+        } : FieldValue.delete(),
+        // The fleet the driver belongs to (company or self-employed), when
+        // it is not the fleet that booked the job: that fleet's office sees
+        // the job on its own dashboard too (firestore.rules, rides read),
+        // as "a job your driver did for the National booking centre".
+        driverFleetId: outside && d.fleetId ? d.fleetId :
+          FieldValue.delete()});
         console.log(`Network job ${change.after.id} taken by ` +
           `${after.driverId}` + (outside ? (fleetId ?
             ` (company driver of ${fleetId})` : " (their own fare)") :
