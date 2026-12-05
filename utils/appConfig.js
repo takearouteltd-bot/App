@@ -67,6 +67,9 @@ export const DEFAULT_APP_CONFIG = {
     // 0 means drivers are not offered the weekly plan (utils/membership.js).
     weeklyPrice: 25,
     graceDays: 3,
+    // 0 = switched off for everyone: nothing to pay, no Membership tab
+    // (utils/membership.js membershipSwitchedOff).
+    enabled: 1,
   },
   // Busy-time pricing. 1 means normal fares; 1.5 means 50% more.
   surge: {

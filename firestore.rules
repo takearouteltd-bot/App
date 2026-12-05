@@ -235,7 +235,8 @@ service cloud.firestore {
       return !data.keys().hasAny(driverSensitiveFieldNames()) &&
         data.get("approved", false) == false &&
         data.get("blocked", false) == false &&
-        !data.keys().hasAny(["blockedByFleet", "cancelBlockedUntil"]) &&
+        !data.keys().hasAny(["blockedByFleet", "cancelBlockedUntil",
+          "subscriptionBeforeOff"]) &&
         data.get("femaleVerified", false) == false &&
         !("subscription" in data) &&
         !data.keys().hasAny(["fleetId", "fleetName", "fleetRequest", "fleetInvite",
@@ -280,6 +281,9 @@ service cloud.firestore {
         !changed.hasAny(["cancelBlockedUntil"]) &&
         /* Platform fees owed (functions/platformFee.js). */
         !changed.hasAny(["feeDebt"]) &&
+        /* The plan kept while membership is switched off
+           (functions/membershipSwitch.js). */
+        !changed.hasAny(["subscriptionBeforeOff"]) &&
         /* The rating is the passengers' (updateAverageRating), as it is for
            riders: a driver could set their own (audit 19 Nov 2026). */
         !changed.hasAny(["rating", "ratingCount"]) &&
