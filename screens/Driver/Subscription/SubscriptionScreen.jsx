@@ -270,8 +270,14 @@ export default function SubscriptionScreen() {
             <Text style={styles.heroPlan}>Driver membership</Text>
             <StatusPill status="approved" label="Active" />
           </View>
-          <Text style={[styles.heroPrice, { fontSize: 28 }]}>Given by TakeARoute</Text>
-          <Text style={styles.heroSub}>There is nothing to pay.</Text>
+          <Text style={[styles.heroPrice, { fontSize: 28 }]}>
+            {subscription.grantReason === 'membership_off' ? 'Free for everyone' : 'Given by TakeARoute'}
+          </Text>
+          <Text style={styles.heroSub}>
+            {subscription.grantReason === 'membership_off'
+              ? 'TakeARoute has switched off the driver membership. There is nothing to pay.'
+              : 'There is nothing to pay.'}
+          </Text>
         </Card>
         {history}
       </Screen>

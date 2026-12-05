@@ -45,6 +45,15 @@ export const ownPlan = (sub) =>
   Boolean(sub) && !['fleet', 'admin_granted'].includes(sub.paymentMethod);
 
 /** Start, re-buy or re-activate: pays the chosen plan now (wallet, then card). */
+/**
+ * Whether the owners have switched the driver membership off for everyone
+ * (dashboard Settings > Driver subscription; functions/membershipSwitch.js).
+ * Drivers then pay nothing and the Membership tab is hidden.
+ */
+export function membershipSwitchedOff(config) {
+  return Number(config?.subscription?.enabled) === 0;
+}
+
 export async function buyMembership(tier) {
   const { data } = await httpsCallable(functions, 'activateDriverMembership')({ tier });
   return data;

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { Ionicons } from "@expo/vector-icons";
 
@@ -15,6 +15,10 @@ import DriverProfileStack from "./Driver/DriverProfileStack";
 import { TAB_BAR_OPTIONS, TabIcon } from '../components/ui/kit';
 import { getAuth } from 'firebase/auth';
 import { DriverLocationPublisher } from '../utils/driverLocation';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../config/firebase';
+import { useAppConfig } from '../utils/appConfig';
+import { membershipSwitchedOff } from '../utils/membership';
 
 const Tab = createBottomTabNavigator();
 
@@ -24,6 +28,21 @@ export default function DriverTabs() {
     // It lives in its own component, so each new position redraws that, not
     // every tab.
     const driverId = getAuth().currentUser?.uid;
+
+    // The Membership tab goes when the owners switch the membership off for
+    // everyone (functions/membershipSwitch.js). A driver whose fleet pays
+    // keeps it: it tells them so.
+    const appConfig = useAppConfig();
+    const [fleetPays, setFleetPays] = useState(false);
+    useEffect(() => {
+      if (!driverId) return undefined;
+      return onSnapshot(
+        doc(db, 'drivers', driverId),
+        (snap) => setFleetPays(snap.data()?.subscription?.paymentMethod === 'fleet'),
+        () => {}
+      );
+    }, [driverId]);
+    const showMembership = !membershipSwitchedOff(appConfig) || fleetPays;
 
     return (
       <>
@@ -62,15 +81,17 @@ export default function DriverTabs() {
           }}
         />
     
-        <Tab.Screen
-          name="Membership"
-          component={DriverSubscriptionStack}
-          options={{
-            tabBarIcon: ({ color, focused }) => (
-              <TabIcon name="star-outline" focused={focused} color={color} />
-            ),
-          }}
-        />
+        {showMembership ? (
+          <Tab.Screen
+            name="Membership"
+            component={DriverSubscriptionStack}
+            options={{
+              tabBarIcon: ({ color, focused }) => (
+                <TabIcon name="star-outline" focused={focused} color={color} />
+              ),
+            }}
+          />
+        ) : null}
         <Tab.Screen
           name="Account"
           component={DriverProfileStack}

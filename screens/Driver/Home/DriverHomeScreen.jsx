@@ -37,6 +37,7 @@ import { db, functions } from '../../../config/firebase';
 import { httpsCallable } from 'firebase/functions';
 import { getAuth } from 'firebase/auth';
 import { useAppConfig, currencySymbol } from '../../../utils/appConfig';
+import { buyMembership, membershipSwitchedOff } from '../../../utils/membership';
 import { expiryAlertsFor, describeExpiry } from '../../../constants/driverDocuments';
 import { canServe, classLabel, vehicleLabel, wantsJobType, jobChoices, belowMinFare } from '../../../constants/vehicleClasses';
 import { servesCity, useCities, cityFor } from '../../../utils/cities';
@@ -180,6 +181,9 @@ export default function DriverHomeScreen() {
   const [vehicleType, setVehicleType] = useState(null);
   const [membershipStatus, setMembershipStatus] = useState(null);
   const [firstMonthOwed, setFirstMonthOwed] = useState(false);
+  // Who pays the membership: wallet_deduction (the driver), fleet, or
+  // admin_granted (free).
+  const [membershipMethod, setMembershipMethod] = useState(null);
   // The penalty end this phone has already explained, so it is said once.
   const penaltyExplained = useRef(null);
   const [workingCityId, setWorkingCityId] = useState(null);
@@ -333,6 +337,7 @@ export default function DriverHomeScreen() {
       setOnRide(data.isOnRide === true);
       setVehicleType(data.vehicleType || null);
       setMembershipStatus(data.subscription?.status || null);
+      setMembershipMethod(data.subscription?.paymentMethod || null);
       setFirstMonthOwed(
         data.subscription?.paymentMethod !== 'fleet' &&
         Number(data.subscription?.debtAmount) > 0 &&
@@ -467,8 +472,20 @@ export default function DriverHomeScreen() {
       return;
     }
 
+    // Membership switched off for everyone (functions/membershipSwitch.js):
+    // the server makes it free, then nothing about membership stops them.
+    let membershipFree = membershipMethod === 'admin_granted' || membershipMethod === 'fleet';
+    if (newStatus === 'online' && isApproved && !membershipFree && membershipSwitchedOff(appConfig)) {
+      try {
+        const res = await buyMembership();
+        membershipFree = res?.free === true;
+      } catch (error) {
+        console.log('Free membership error:', error);
+      }
+    }
+
     // An unpaid membership pauses the account (after a grace period).
-    if (newStatus === 'online' && membershipStatus === 'suspended') {
+    if (newStatus === 'online' && !membershipFree && membershipStatus === 'suspended') {
       Alert.alert(
         'Your account is paused',
         'Your membership is unpaid. Pay it to go online again.',
@@ -481,7 +498,7 @@ export default function DriverHomeScreen() {
     }
 
     // Auto-renew was off and the membership ended (utils/membership.js).
-    if (newStatus === 'online' && membershipStatus === 'expired') {
+    if (newStatus === 'online' && !membershipFree && membershipStatus === 'expired') {
       Alert.alert(
         'Your membership has ended',
         'Auto-renew was off, so it ended. Buy a weekly or monthly plan to go online again.',
@@ -518,7 +535,7 @@ export default function DriverHomeScreen() {
 
     // The first month is paid before the first time online (the rules
     // enforce this as well).
-    if (newStatus === 'online' && firstMonthOwed) {
+    if (newStatus === 'online' && !membershipFree && firstMonthOwed) {
       Alert.alert(
         'Pay your membership first',
         'Your first month must be paid before you can go online.',
@@ -531,7 +548,7 @@ export default function DriverHomeScreen() {
     }
 
     // Driving needs an active membership; nothing else starts it.
-    if (newStatus === 'online' && (!membershipStatus || membershipStatus === 'cancelled' || membershipStatus === 'inactive')) {
+    if (newStatus === 'online' && !membershipFree && (!membershipStatus || membershipStatus === 'cancelled' || membershipStatus === 'inactive')) {
       Alert.alert(
         'Activate your membership first',
         'You need an active membership to go online and take jobs.',

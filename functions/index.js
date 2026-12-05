@@ -1,5 +1,6 @@
 const functions = require("firebase-functions");
 const {feeBlocked} = require("./platformFee");
+const {membershipOn} = require("./membershipSwitch");
 const admin = require("firebase-admin");
 // FieldValue imported directly too: admin.firestore.FieldValue is not
 // filled in under the functions emulator, which the tests run against.
@@ -185,6 +186,8 @@ async function loadAppConfig() {
           d.subscription.weeklyPrice),
       graceDays: numSetting(data.subscription, "graceDays",
           d.subscription.graceDays),
+      // 0 = switched off for everyone (membershipSwitch.js).
+      enabled: membershipOn(data) ? 1 : 0,
     },
     drivers: {
       minimumPayout: numSetting(data.drivers, "minimumPayout",
@@ -3754,12 +3757,24 @@ exports.activateDriverMembership = functions
         throw new functions.https.HttpsError("failed-precondition",
             "Your application has not been approved yet.");
       }
-      const current = (snap.data().subscription || {}).status;
+      const cfg = await loadAppConfig();
+      const existing = snap.data().subscription || null;
+      // Switched off for everyone (membershipSwitch.js): free, nothing to
+      // pay. A driver whose fleet pays, or already free, is left alone.
+      if (!cfg.subscription.enabled) {
+        const own = !existing || !existing.paymentMethod ||
+          existing.paymentMethod === "wallet_deduction";
+        if (own) {
+          await driverRef.update(membershipSwitch.freeFields(snap.data()));
+        }
+        return {alreadyActive: true, free: true, amount: 0};
+      }
+
+      const current = (existing || {}).status;
       if (["active", "past_due"].includes(current)) {
         return {alreadyActive: true};
       }
 
-      const cfg = await loadAppConfig();
       const sub = snap.data().subscription || {};
       // The plan the driver picked; the price is always the server's.
       const tier = requestedTier(cfg, data, membershipTier(sub));
@@ -6312,6 +6327,11 @@ Object.assign(exports, phoneOwners.functions);
 Object.assign(exports, require("./platformFee")({
   functions, db, stripe, STRIPE_SECRETS, sendPush, loadAppConfig, toMillis,
 }).functions);
+// The driver membership switched on or off for everyone.
+const membershipSwitch = require("./membershipSwitch")({
+  functions, db, sendPush,
+});
+Object.assign(exports, membershipSwitch.functions);
 Object.assign(exports, require("./driverPenalty")({
   functions, db, sendPush, loadAppConfig, distanceKm,
 }).functions);

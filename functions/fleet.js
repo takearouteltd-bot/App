@@ -2657,6 +2657,11 @@ module.exports = (deps) => {
           const isGranted = Boolean(sub &&
             sub.paymentMethod === "admin_granted");
           if (granted === isGranted) return false;
+          if (!granted && sub.grantReason === "membership_off") {
+            throw new HttpsError("failed-precondition",
+                "Membership is switched off for every driver. Switch it " +
+                "on in Settings > Driver subscription.");
+          }
           if (granted) {
             if (driver.approved !== true) {
               throw new HttpsError("failed-precondition",
