@@ -31,6 +31,7 @@ const fake = http.createServer((req, res) => {
     return res.end('{}');
   });
 });
+await new Promise((r) => fake.listen(8999, '127.0.0.1', r));
 
 const PROJECT = 'demo-tar';
 const mk = (name) => {
@@ -97,7 +98,7 @@ async function done(driverId, extra = {}, status = 'completed') {
   return id;
 }
 const feeOn = (rideId) => until(async () => val((await adminGet(`rides/${rideId}`))?.platformFee), 'fee on ' + rideId);
-const noFee = async (rideId) => { await sleep(2500); assert.equal(val((await adminGet(`rides/${rideId}`))?.platformFee), undefined, 'no fee on ' + rideId); };
+const noFee = async (rideId) => { await sleep(4000); assert.equal(val((await adminGet(`rides/${rideId}`))?.platformFee), undefined, 'no fee on ' + rideId); };
 
 const DR = mk('driverFee');
 const drv = (await createUserWithEmailAndPassword(DR.auth, 'fee-driver@test.dev', 'secret123')).user.uid;
@@ -106,9 +107,15 @@ const company = 'feeDriverCo';
 await adminSet(`drivers/${company}`, { approved: true, fleetId: 'fleetFee', fleetDriverType: 'company', firstName: 'Co' });
 
 step('switched off: nothing is charged');
+// Its own driver: the emulator can run a trigger late, after the next step
+// has switched the fee on, and that must not move the main driver's wallet.
+const off = 'feeDriverOff';
+await adminSet(`drivers/${off}`, { approved: true, firstName: 'Off' });
 await adminSet('config/app', { currency: 'GBP', platformFee: { enabled: 0, amount: 0.25, owedLimit: 1, graceDays: 7 } });
-await noFee(await done(drv));
-assert.equal(await wallet(drv), 0);
+const offRide = await done(off);
+await until(async () => val((await adminGet(`rides/${offRide}`))?.paymentStatus) === 'cash', 'completion handled');
+await noFee(offRide);
+assert.equal(await wallet(off), 0);
 
 step('on: a cash app job takes 25p from the wallet, once, and records it');
 await adminSet('config/app', { platformFee: { enabled: 1, amount: 0.25, owedLimit: 1, graceDays: 7 } }, true);
