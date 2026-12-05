@@ -31,6 +31,7 @@ const fake = http.createServer((req, res) => {
     return res.end('{}');
   });
 });
+await new Promise((r) => fake.listen(8999, '127.0.0.1', r));
 
 const PROJECT = 'demo-tar';
 const mk = (name) => {
