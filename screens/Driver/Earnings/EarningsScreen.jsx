@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, FlatList } from 'react-native';
+import { View, Text, StyleSheet, FlatList, Alert } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { getFirestore, doc, onSnapshot, collection, query, orderBy, where } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
+import { httpsCallable } from 'firebase/functions';
+import { functions } from '../../../config/firebase';
 import { money, useAppConfig } from '../../../utils/appConfig';
 import { periodWord, planPrice, tierOf } from '../../../utils/membership';
 import {
@@ -40,6 +42,9 @@ export default function EarningsScreen() {
   const [awaitingPayout, setAwaitingPayout] = useState(0);
   const [payouts, setPayouts] = useState([]);
   const [autoPayout, setAutoPayout] = useState(false);
+  // Platform fees owed (functions/platformFee.js): grace period or cash jobs stopped.
+  const [feeDebt, setFeeDebt] = useState(null);
+  const [payingFees, setPayingFees] = useState(false);
 
   const driverId = auth.currentUser ? auth.currentUser.uid : null;
   const appConfig = useAppConfig();
@@ -111,6 +116,7 @@ export default function EarningsScreen() {
         // Only company drivers' fares go to the fleet; self-employed keep theirs.
         setFleetName(snapshot.data().fleetId && snapshot.data().fleetDriverType !== 'self' ? snapshot.data().fleetName || 'your fleet' : null);
         setAutoPayout(snapshot.data().autoPayout === true);
+        setFeeDebt(snapshot.data().feeDebt || null);
       }
     });
 
@@ -131,6 +137,8 @@ export default function EarningsScreen() {
   // what was charged.
   const isSubscription = (t) => ['subscription_deduction', 'subscription', 'subscription_card_payment'].includes(t.type);
   const isPenalty = (t) => t.type === 'cancel_penalty';
+  // TakeARoute's fee on each app or National booking centre job, and paying it.
+  const isFee = (t) => t.type === 'platform_fee' || t.type === 'platform_fee_payment';
   // A promo code's discount, paid back by TakeARoute: part of the trip's pay.
   const isTripPay = (t) => t.type === 'ride_earning' || t.type === 'promo_top_up';
   // A passenger's tip (functions/tips.js): all of it is the driver's.
@@ -144,6 +152,7 @@ export default function EarningsScreen() {
           if (selectedFilter === 'Payouts') return t.type === 'payout_request' || t.type === 'payout';
           if (selectedFilter === 'Subscription') return isSubscription(t);
           if (selectedFilter === 'Penalties') return isPenalty(t);
+          if (selectedFilter === 'Fees') return isFee(t);
           return true;
         });
 
@@ -192,6 +201,14 @@ export default function EarningsScreen() {
     let title = item.description || item.type;
     if (item.type === 'ride_earning') title = 'Trip earnings';
     if (item.type === 'promo_top_up') title = 'Promo paid by TakeARoute';
+    if (item.type === 'platform_fee') {
+      icon = 'receipt-outline';
+      title = 'TakeARoute fee';
+    }
+    if (item.type === 'platform_fee_payment') {
+      icon = 'card-outline';
+      title = 'Fees paid by card';
+    }
     if (isTip(item)) {
       icon = 'heart-outline';
       title = 'Tip from your passenger';
@@ -221,6 +238,26 @@ export default function EarningsScreen() {
       </View>
     );
   };
+
+  // What the driver owes in platform fees: a wallet below zero.
+  const owed = !fleetName && totalBalance < 0 ? Math.round(-totalBalance * 100) / 100 : 0;
+  const payFees = async () => {
+    setPayingFees(true);
+    try {
+      const res = await httpsCallable(functions, 'payPlatformFees')({});
+      Alert.alert('Fees paid', `${money(res.data?.amount ?? owed)} was charged to your card.`);
+    } catch (error) {
+      const noCard = /add a card/i.test(error.message || '');
+      Alert.alert(
+        noCard ? 'Add a card first' : 'Payment did not go through',
+        noCard ? 'Add a card, then pay from here.' : error.message || 'Please try again.',
+        noCard ? [{ text: 'Not now', style: 'cancel' }, { text: 'Add a card', onPress: () => navigation.navigate('AddPaymentMethod') }] : undefined
+      );
+    } finally {
+      setPayingFees(false);
+    }
+  };
+  const graceDate = feeDebt?.graceUntil?.toDate ? feeDebt.graceUntil.toDate().toLocaleDateString('en-GB', { day: 'numeric', month: 'long' }) : null;
 
   if (loading) {
     return (
@@ -311,6 +348,28 @@ export default function EarningsScreen() {
         </Card>
       ) : null}
 
+      {owed > 0 ? (
+        <Card tone={feeDebt?.blocked ? 'danger' : feeDebt ? 'warning' : undefined} style={{ marginTop: SPACE[3] }}>
+          <Text style={[styles.txTitle, feeDebt?.blocked ? { color: COLORS.red } : null]}>
+            {feeDebt?.blocked ? 'No cash jobs until your fees are paid' : `You owe ${money(owed)} in TakeARoute fees`}
+          </Text>
+          <Text style={TYPE.small}>
+            {feeDebt?.blocked
+              ? `You owe ${money(owed)}. Card jobs still come to you and pay it off.`
+              : feeDebt && graceDate
+              ? `Pay by ${graceDate} to keep getting cash jobs. Card jobs also pay it off.`
+              : 'A small fee on each app and National booking centre job. Card jobs pay it off, or pay it now.'}
+          </Text>
+          <Button
+            title={`Pay ${money(owed)} by card`}
+            icon="card-outline"
+            style={{ marginTop: SPACE[3] }}
+            loading={payingFees}
+            onPress={payFees}
+          />
+        </Card>
+      ) : null}
+
       {loadError ? (
         <View style={{ marginTop: SPACE[3] }}>
           <Banner
@@ -323,7 +382,7 @@ export default function EarningsScreen() {
 
       <Section title="Activity">
         <View style={styles.filters}>
-          {['All', 'Trips', 'Tips', 'Payouts', 'Subscription', 'Penalties'].map((f) => (
+          {['All', 'Trips', 'Tips', 'Payouts', 'Subscription', 'Penalties', 'Fees'].map((f) => (
             <Chip
               key={f}
               label={f}

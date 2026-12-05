@@ -278,6 +278,8 @@ service cloud.firestore {
           "restEndedEarlyAt", "restEndedEarlyBy"]) &&
         /* A time penalty for cancelling a job (functions/driverPenalty.js). */
         !changed.hasAny(["cancelBlockedUntil"]) &&
+        /* Platform fees owed (functions/platformFee.js). */
+        !changed.hasAny(["feeDebt"]) &&
         /* The rating is the passengers' (updateAverageRating), as it is for
            riders: a driver could set their own (audit 19 Nov 2026). */
         !changed.hasAny(["rating", "ratingCount"]) &&

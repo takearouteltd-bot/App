@@ -1,4 +1,5 @@
 const functions = require("firebase-functions");
+const {feeBlocked} = require("./platformFee");
 const admin = require("firebase-admin");
 // FieldValue imported directly too: admin.firestore.FieldValue is not
 // filled in under the functions emulator, which the tests run against.
@@ -4175,7 +4176,8 @@ async function appDriverPool(ride) {
       !wantsJobType(d.jobTypes, ride.rideType) ||
       (d.workingCityId && d.workingCityId !== ride.cityId) ||
       (ride.femaleDriverOnly === true && d.femaleVerified !== true) ||
-      (d.cashJobs === false && ride.paymentMethod === "cash") ||
+      ((d.cashJobs === false || feeBlocked(d)) &&
+        ride.paymentMethod === "cash") ||
       // ...or the job pays less than the lowest fare they chose.
       belowMinFare(d.minJobFare, ride) ||
       // Apple's App Review accounts only ever meet each other.
@@ -6306,6 +6308,10 @@ Object.assign(exports, fleetBilling.functions);
 Object.assign(exports, paymentAlerts.functions);
 Object.assign(exports, privacy.functions);
 Object.assign(exports, phoneOwners.functions);
+// TakeARoute's fee on each completed app or national desk job.
+Object.assign(exports, require("./platformFee")({
+  functions, db, stripe, STRIPE_SECRETS, sendPush, loadAppConfig, toMillis,
+}).functions);
 Object.assign(exports, require("./driverPenalty")({
   functions, db, sendPush, loadAppConfig, distanceKm,
 }).functions);
