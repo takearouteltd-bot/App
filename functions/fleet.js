@@ -96,6 +96,7 @@
    dispatch.missed.
 ====================================== */
 
+const {feeBlocked} = require("./platformFee");
 /* The app's Google Maps key (App/config/maps.js). It ships inside the app,
    so it is not a secret; Google restricts it to the Routes, Places and
    Geocoding services. */
@@ -474,7 +475,9 @@ module.exports = (deps) => {
    * @return {boolean} Offer it.
    */
   function wantsJob(d, ride) {
-    return !(d.cashJobs === false && cashInHand(ride)) &&
+    // A driver whose platform fees are overdue gets no cash jobs
+    // (platformFee.js).
+    return !((d.cashJobs === false || feeBlocked(d)) && cashInHand(ride)) &&
       wantsJobType(d.jobTypes, ride.rideType) &&
       !belowMinFare(d.minJobFare, ride);
   }
@@ -993,7 +996,7 @@ module.exports = (deps) => {
         name: [d.firstName, d.lastName].filter(Boolean).join(" ") ||
           d.name || d.fullName || "Driver",
         vehicleType: d.vehicleType || "RouteMini",
-        noCash: d.cashJobs === false,
+        noCash: d.cashJobs === false || feeBlocked(d),
         jobTypes: Array.isArray(d.jobTypes) ? d.jobTypes : null,
         minJobFare: Number(d.minJobFare) > 0 ? Number(d.minJobFare) : null,
         since: was && was.zoneId === zone.id && was.since ? was.since : now,
@@ -4609,7 +4612,7 @@ module.exports = (deps) => {
       // to, so the desk does not choose a driver the server would refuse.
       approved: canWork(d),
       stale: positionStale(d),
-      cashJobs: d.cashJobs === false ? false : true,
+      cashJobs: d.cashJobs === false || feeBlocked(d) ? false : true,
       jobTypes: Array.isArray(d.jobTypes) ? d.jobTypes : null,
       minJobFare: Number(d.minJobFare) > 0 ? Number(d.minJobFare) : null,
     };

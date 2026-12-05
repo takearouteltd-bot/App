@@ -1,5 +1,7 @@
 "use strict";
 
+const {feeBlocked} = require("./platformFee");
+
 /* Follow-on jobs (FOJ).
 
    A driver with a passenger on board who will drop off close to where a new
@@ -117,14 +119,15 @@ module.exports = (deps) => {
       if (target) return target === id;
       const cashInHand = !["account", "card", "online"].includes(
           ride.collectBy);
-      return !(d.cashJobs === false && cashInHand) &&
+      return !((d.cashJobs === false || feeBlocked(d)) && cashInHand) &&
         wantsJobType(d.jobTypes, ride.rideType) &&
         !belowMinFare(d.minJobFare, ride);
     }
     if (!wantsJobType(d.jobTypes, ride.rideType)) return false;
     if (d.workingCityId && d.workingCityId !== ride.cityId) return false;
     if (belowMinFare(d.minJobFare, ride)) return false;
-    return !(d.cashJobs === false && ride.paymentMethod === "cash");
+    return !((d.cashJobs === false || feeBlocked(d)) &&
+      ride.paymentMethod === "cash");
   }
 
   /**
