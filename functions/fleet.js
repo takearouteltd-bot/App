@@ -2773,18 +2773,102 @@ module.exports = (deps) => {
       currentRideId: r.currentRideId || null};
   }
 
-  /* The booking form asks this once a number is typed: is the caller an
-     app passenger, and are they on an app trip right now? Links the card. */
+  /* BOOKING IN PROGRESS (M&S, Dec 2026): "if a customer has booked a job
+     ... and then calls the operator, can the job pop up showing booking in
+     progress under that number". The live jobs for a number, shown when it
+     rings and on the booking form, so the office does not have to search.
+     Who sees what, as for customer history (fleetCustomerHistory):
+     - an office always sees its own jobs;
+     - the national desk sees every office's;
+     - a fleet also sees the national desk's (never another fleet's).
+     Only what the panel shows is sent: no prices, no notes. */
+  const LIVE_JOBS = ["payment_pending", "scheduled", "dispatching",
+    "searching", "accepted", "arrived", "ongoing"];
+
+  /**
+   * A driver as the office tells a caller about them.
+   * @param {?string} driverId Driver uid.
+   * @return {Promise<?Object>} {name, car}
+   */
+  async function driverForCaller(driverId) {
+    if (!driverId) return null;
+    const snap = await db.collection("drivers").doc(driverId).get()
+        .catch(() => null);
+    if (!snap || !snap.exists) return null;
+    const d = snap.data();
+    const name = d.firstName || String(d.fullName || "").split(" ")[0] ||
+      "Driver";
+    const car = [d.vehicleColor, d.makeModel, d.registrationNumber ?
+      String(d.registrationNumber).toUpperCase() : null]
+        .filter(Boolean).join(" ");
+    return {name, car};
+  }
+
+  /**
+   * A live job as the booking-in-progress panel shows it.
+   * @param {string} id Ride id.
+   * @param {Object} r Ride data.
+   * @param {Object} me The office asking.
+   * @return {Promise<Object>} Panel row.
+   */
+  async function liveJobRow(id, r, me) {
+    const own = r.fleetId === me.fleetId;
+    return {
+      id, own, app: r.source !== "phone",
+      status: r.status || "",
+      fleetName: r.source === "phone" ? (r.fleetName || "") : "",
+      bookedVia: r.bookedVia || null,
+      pickup: (r.pickupLocation || {}).address || "",
+      dropoff: (r.dropoffLocation || {}).address || "",
+      pickupAt: toMillis(r.pickupAt) ||
+        (typeof r.pickupAt === "string" ? r.pickupAt : null),
+      createdAt: toMillis((r.timestamps || {}).createdAt),
+      driver: await driverForCaller(r.driverId),
+    };
+  }
+
+  /**
+   * The live phone jobs for a number that this office may see.
+   * @param {Object} me The office asking.
+   * @param {string} phone E.164.
+   * @return {Promise<Array>} Panel rows.
+   */
+  async function liveJobsForNumber(me, phone) {
+    const snap = await db.collection("rides")
+        .where("customer.phone", "==", phone)
+        .where("status", "in", LIVE_JOBS).limit(20).get();
+    if (snap.empty) return [];
+    const desk = isNationalDesk(me.fleet);
+    let desks = new Set();
+    if (!desk) {
+      const d = await db.collection("fleets")
+          .where("nationalDesk", "==", true).get();
+      desks = new Set(d.docs.map((f) => f.id));
+    }
+    const seen = snap.docs.filter((doc) => {
+      const r = doc.data();
+      return r.fleetId === me.fleetId || desk || desks.has(r.fleetId);
+    });
+    return Promise.all(seen.map((doc) => liveJobRow(doc.id, doc.data(), me)));
+  }
+
+  /* The booking form and the ringing phone ask this for a number: is the
+     caller an app passenger (links their card), are they on an app trip
+     right now, and which phone bookings for them are still live. */
   out.fleetLookupCaller = functions.https.onCall(async (data, context) => {
     const me = await assertFleetManager(context, false);
     const phone = toE164(data && data.phone);
-    if (!phone) return {appUser: false};
-    const rider = await findRiderByPhone(phone);
+    if (!phone) return {appUser: false, liveJobs: []};
+    const [rider, liveJobs] = await Promise.all([findRiderByPhone(phone),
+      liveJobsForNumber(me, phone).catch((e) => {
+        console.error("liveJobsForNumber", e.message);
+        return [];
+      })]);
     const cardRef = db.collection("fleets").doc(me.fleetId)
         .collection("customers").doc(phone);
     if (!rider) {
       await cardRef.set({appUser: false}, {merge: true}).catch(() => {});
-      return {appUser: false};
+      return {appUser: false, liveJobs};
     }
     const card = await cardRef.get();
     await cardRef.set(Object.assign({appUser: true, riderId: rider.uid},
@@ -2795,12 +2879,13 @@ module.exports = (deps) => {
       const r = await db.collection("rides").doc(rider.currentRideId).get();
       const live = ["searching", "accepted", "arrived", "ongoing"];
       if (r.exists && live.includes(r.data().status)) {
-        activeRide = {status: r.data().status,
+        activeRide = Object.assign(await liveJobRow(r.id, r.data(), me), {
           pickup: (r.data().pickupLocation || {}).address || "",
-          withFleet: r.data().fleetId === me.fleetId};
+          withFleet: r.data().fleetId === me.fleetId});
+        if (!liveJobs.some((j) => j.id === r.id)) liveJobs.push(activeRide);
       }
     }
-    return {appUser: true, name: rider.name, activeRide};
+    return {appUser: true, name: rider.name, activeRide, liveJobs};
   });
 
   /* A phone booking for a caller who has the app: tell them in the app as

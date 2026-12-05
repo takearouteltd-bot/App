@@ -175,6 +175,29 @@ const withStop = await book(ON, { customer: { phone: '07700900697', name: 'Pat' 
 assert.equal(journey(await card()).prices.RouteMini.total, 12, 'a journey with a stop does not change the A to B price');
 await ON.call('cancelFleetBooking', { rideId: withStop.rideId });
 
+step('booking in progress: a caller\'s live jobs show by number, desk sees all, a fleet sees its own and the desk\'s only');
+const OC = mk('ownerC');
+const third = await makeFleet('Third Cars', 'third-nat@test.dev', '07700900603', OC);
+const LEE = { phone: '07700 900688', name: 'Lee' };
+const lee = (who) => who.call('createFleetBooking', { customer: LEE, pickup: PICK, dropoff: DROP, rideType: 'RouteMini' });
+const jDesk = await lee(ON), jOther = await lee(OB), jThird = await lee(OC);
+const live = async (who) => (await who.call('fleetLookupCaller', { phone: LEE.phone })).liveJobs.map((j) => j.id).sort();
+assert.deepEqual(await live(ON), [jDesk.rideId, jOther.rideId, jThird.rideId].sort(), 'the desk sees every office\'s');
+assert.deepEqual(await live(OB), [jDesk.rideId, jOther.rideId].sort(), 'a fleet: its own and the desk\'s, never another fleet\'s');
+let seen = (await OB.call('fleetLookupCaller', { phone: LEE.phone })).liveJobs;
+const deskRow = seen.find((j) => j.id === jDesk.rideId);
+assert.equal(deskRow.own, false); assert.equal(deskRow.fleetName, 'National booking centre'); assert.equal(deskRow.pickup, PICK.address);
+assert.equal(deskRow.fare, undefined, 'no price sent'); assert.equal(deskRow.notes, undefined, 'no notes sent');
+assert.equal(seen.find((j) => j.id === jOther.rideId).own, true);
+await adminSet(`rides/${jDesk.rideId}`, { status: 'accepted', driverId: di }, true);
+seen = (await OB.call('fleetLookupCaller', { phone: LEE.phone })).liveJobs;
+assert.equal(seen.find((j) => j.id === jDesk.rideId).driver.name, 'DI', 'the driver on the way');
+await OB.call('cancelFleetBooking', { rideId: jOther.rideId });
+await OC.call('cancelFleetBooking', { rideId: jThird.rideId });
+await adminSet(`rides/${jDesk.rideId}`, { status: 'completed' }, true);
+assert.deepEqual(await live(ON), [], 'finished and cancelled jobs drop off');
+assert.deepEqual((await OB.call('fleetLookupCaller', { phone: '07700 900111' })).liveJobs, [], 'a number with nothing live');
+
 step('no longer the national desk: its board goes');
 await updateDoc(doc(A.db, 'fleets', desk.fleetId), { nationalDesk: false });
 await schedule('refreshNationalBoards');
