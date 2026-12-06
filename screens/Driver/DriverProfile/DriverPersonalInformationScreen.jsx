@@ -5,11 +5,11 @@ import React, { useEffect, useState } from 'react';
 import {
   ScrollView,
   View,
-  Text,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
 } from 'react-native';
+import { Text } from '../../../components/ui/Text';
 import { Alert } from '../../../components/ui/alert';
 import { watchMyDriverRecord } from '../../../utils/driverPrivate';
 import { httpsCallable } from 'firebase/functions';

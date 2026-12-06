@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, Linking } from 'react-native';
+import { View, StyleSheet, Linking } from 'react-native';
+import { Text } from '../../components/ui/Text';
 import { useNavigation } from '@react-navigation/native';
 import { Alert } from '../../components/ui/alert';
 import { Ionicons } from '@expo/vector-icons';

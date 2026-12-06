@@ -3,7 +3,8 @@
    they are picked up and where they are going. Stops are added on the fare
    screen, as for any booking. See utils/bookingFor.js. */
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Text } from '../../components/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { Alert } from '../../components/ui/alert';
 import { Banner, Button, Chip, COLORS, Field, Footer, RADIUS, Screen, ScreenHeader, SPACE, TYPE } from '../../components/ui/kit';

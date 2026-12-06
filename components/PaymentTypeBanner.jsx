@@ -2,7 +2,8 @@
 // Says plainly whether a job is paid in cash or by card, so a driver who
 // does not take cash can tell before accepting.
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADIUS, SPACE } from './ui/kit';
 

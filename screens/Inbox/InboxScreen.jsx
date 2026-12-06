@@ -6,7 +6,8 @@
 // Three small listeners are used instead of one combined query so that each
 // one lines up exactly with the Firestore security rule for announcements.
 import React, { useEffect, useMemo, useState } from "react";
-import { View, Text, StyleSheet, SafeAreaView, FlatList } from "react-native";
+import { View, StyleSheet, SafeAreaView, FlatList } from "react-native";
+import { Text } from "../../components/ui/Text";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { auth, db } from "../../config/firebase";

@@ -1,7 +1,8 @@
 // "Email receipt" for a completed trip. Sends to the passenger's own address,
 // or to another one they type in (for example an employer or accountant).
 import React, { useState } from 'react';
-import { Modal, Text, Pressable, StyleSheet } from 'react-native';
+import { Modal, Pressable, StyleSheet } from 'react-native';
+import { Text } from './ui/Text';
 import { Alert, AlertHost } from './ui/alert';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../config/firebase';

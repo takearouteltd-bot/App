@@ -4,7 +4,8 @@
 // ride on the Home screen like any booking. Cancelling here is free: no
 // driver has the job yet and the card is not held until it is sent out.
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { Text } from '../../components/ui/Text';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { collection, doc, onSnapshot, query, serverTimestamp, updateDoc, where } from 'firebase/firestore';
 import { auth, db } from '../../config/firebase';

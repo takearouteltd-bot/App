@@ -3,7 +3,8 @@
 // dashboard's soonest time to its furthest day ahead, all in UK time
 // (utils/bookLater.js).
 import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from './ui/Text';
 import { COLORS, TYPE, SPACE, Button, Chip, Sheet } from './ui/kit';
 import { pickupDays, ukParts, ukWhen } from '../utils/bookLater';
 

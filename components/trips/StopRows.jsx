@@ -1,7 +1,9 @@
 // The stops on a booked trip, shown under its RouteLine, and the numbered pin
 // for them on the map. Passenger screens only.
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { Text } from '../ui/Text';
+import { shortAddress } from '../../utils/format';
 import { COLORS, TYPE, SPACE } from '../ui/kit';
 import { stopsOf } from '../../utils/stops';
 
@@ -27,7 +29,7 @@ export default function StopRows({ ride, style }) {
             <Text style={styles.dotText}>{i + 1}</Text>
           </View>
           <Text style={[styles.text, i < reached && { color: COLORS.muted }]} numberOfLines={2}>
-            {s.address || 'Stop'}
+            {shortAddress(s.address) || 'Stop'}
           </Text>
         </View>
       ))}

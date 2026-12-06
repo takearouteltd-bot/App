@@ -4,12 +4,12 @@ import React, { useEffect, useState } from 'react';
 import {
   SafeAreaView,
   ScrollView,
-  Text,
   Linking,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
 } from 'react-native';
+import { Text } from '../../components/ui/Text';
 import { Alert } from '../../components/ui/alert';
 import { arrayRemove, deleteField, doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../../config/firebase';

@@ -1,7 +1,8 @@
 /* On the booker's screens of a ride booked for someone else: who it is for,
    and whether they get the driver's texts. See utils/bookingFor.js. */
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADIUS, SPACE, TYPE } from './ui/kit';
 

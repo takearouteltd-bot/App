@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { Text } from '../../../components/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { money } from '../../../utils/appConfig';
@@ -76,7 +77,7 @@ const styles = StyleSheet.create({
     marginBottom: SPACE[6],
   },
   title: { ...TYPE.title, textAlign: 'center' },
-  amount: { ...TYPE.figure, fontSize: 40, letterSpacing: -1.4, marginTop: SPACE[2] },
+  amount: { ...TYPE.figure, fontSize: 40, letterSpacing: -0.8, marginTop: SPACE[2] },
   body: {
     ...TYPE.body, color: COLORS.muted, textAlign: 'center',
     marginTop: SPACE[4], maxWidth: 320,

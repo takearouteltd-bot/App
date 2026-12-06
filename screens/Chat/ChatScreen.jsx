@@ -2,8 +2,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
-  Text,
-  TextInput,
   FlatList,
   TouchableOpacity,
   StyleSheet,
@@ -11,6 +9,7 @@ import {
   SafeAreaView,
   KeyboardAvoidingView,
 } from 'react-native';
+import { Text, TextInput } from '../../components/ui/Text';
 import { Alert } from '../../components/ui/alert';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';

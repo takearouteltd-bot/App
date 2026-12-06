@@ -2,7 +2,8 @@
 // allocated to them, soonest first. Each one rings as usual when it is time
 // to go; until then the driver can tell the office they can't do it.
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { Text } from '../../../components/ui/Text';
 import { getAuth } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../../config/firebase';

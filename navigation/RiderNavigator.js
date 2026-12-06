@@ -1,6 +1,7 @@
 import React from "react";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { ActivityIndicator, SafeAreaView, Text } from "react-native";
+import { ActivityIndicator, SafeAreaView } from "react-native";
+import { Text } from "../components/ui/Text";
 
 import RiderTabs from "./RiderTabs";
 import RiderOnboardingStack from "./RiderOnboardingStack";

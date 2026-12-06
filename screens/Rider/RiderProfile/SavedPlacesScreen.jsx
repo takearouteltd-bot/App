@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from "react";
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
   Modal,
 } from "react-native";
+import { Text } from "../../../components/ui/Text";
 import { Alert, AlertHost } from "../../../components/ui/alert";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";

@@ -1,16 +1,15 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
-  TextInput,
   ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
   Platform,
   SafeAreaView,
 } from "react-native";
+import { Text, TextInput } from "../../../components/ui/Text";
 import { Alert } from "../../../components/ui/alert";
 import MapView, { Marker } from "react-native-maps";
 import { Ionicons } from "@expo/vector-icons";

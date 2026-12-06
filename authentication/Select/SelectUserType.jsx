@@ -1,11 +1,11 @@
 import React, { useState } from "react";
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
 } from "react-native";
+import { Text } from "../../components/ui/Text";
 import { Alert } from "../../components/ui/alert";
 import { Ionicons } from "@expo/vector-icons";
 import { auth, db } from "../../config/firebase";

@@ -3,7 +3,8 @@
    and in trip details while the answer is wanted; draws nothing otherwise
    (what was decided shows in TripChangeNotes). */
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../ui/Text';
 import { Alert } from '../ui/alert';
 import { Button, Card, COLORS, SPACE, TYPE } from '../ui/kit';
 import { money } from '../../utils/appConfig';

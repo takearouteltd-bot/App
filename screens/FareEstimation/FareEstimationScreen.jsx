@@ -1,13 +1,13 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
   SafeAreaView,
   ActivityIndicator,
   ScrollView,
 } from 'react-native';
+import { Text } from '../../components/ui/Text';
 import { Alert } from '../../components/ui/alert';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import RouteDirections from '../../components/RouteDirections';
@@ -1014,7 +1014,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.fill,
     alignItems: 'center', justifyContent: 'center',
   },
-  optionLabel: { flex: 1, fontSize: 16, fontWeight: '600', color: COLORS.ink, letterSpacing: -0.2 },
+  optionLabel: { flex: 1, fontSize: 16, fontWeight: '600', color: COLORS.ink },
 
   stopRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE[3], marginTop: SPACE[3] },
   stopDot: {
@@ -1072,6 +1072,6 @@ const styles = StyleSheet.create({
     minHeight: 56, paddingHorizontal: SPACE[5],
     marginTop: SPACE[3],
   },
-  confirmText: { fontSize: 16, fontWeight: '800', color: COLORS.onPrimary, letterSpacing: -0.2 },
-  confirmPrice: { fontSize: 17, fontWeight: '800', color: COLORS.white, letterSpacing: -0.3 },
+  confirmText: { fontSize: 16, fontWeight: '800', color: COLORS.onPrimary },
+  confirmPrice: { fontSize: 17, fontWeight: '800', color: COLORS.white, fontVariant: ['tabular-nums'] },
 });

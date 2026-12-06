@@ -25,10 +25,10 @@ import {
   Modal,
   Pressable,
   StyleSheet,
-  Text,
   View,
   useWindowDimensions,
 } from 'react-native';
+import { Text } from './Text';
 import { Ionicons } from '@expo/vector-icons';
 import { Button, COLORS, RADIUS, SHADOW, SPACE, TYPE } from './kit';
 
@@ -278,7 +278,7 @@ const styles = StyleSheet.create({
   title: {
     ...TYPE.heading,
     fontSize: 22,
-    letterSpacing: -0.5,
+    letterSpacing: -0.4,
     textAlign: 'center',
   },
   message: {

@@ -12,7 +12,8 @@
    back with the offer popped up. Once the offer is answered or runs out
    the alert is taken down. */
 import React, { useEffect, useRef } from 'react';
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, StyleSheet, View } from 'react-native';
+import { Text } from './ui/Text';
 import FollowOnCard from './FollowOnCard';
 import { COLORS, RADIUS, SPACE } from './ui/kit';
 import { useFollowOnOffer } from '../utils/followOn';

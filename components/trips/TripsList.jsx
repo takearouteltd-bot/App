@@ -2,7 +2,8 @@
 // Replaces two near-identical screens. Defaults to "All" so the list is never
 // empty just because there was no trip today.
 import React, { useEffect, useMemo, useState } from 'react';
-import { SafeAreaView, View, Text, FlatList, StyleSheet } from 'react-native';
+import { SafeAreaView, View, FlatList, StyleSheet } from 'react-native';
+import { Text } from '../ui/Text';
 import { useNavigation } from '@react-navigation/native';
 import { collection, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { auth, db } from '../../config/firebase';

@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   TouchableOpacity,
   SafeAreaView,
@@ -9,6 +8,7 @@ import {
   Animated,
   Easing,
 } from 'react-native';
+import { Text } from '../../components/ui/Text';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import * as Location from 'expo-location';
 import { useNavigation, useFocusEffect, useRoute } from '@react-navigation/native';
@@ -598,7 +598,7 @@ const styles = StyleSheet.create({
   bookedText: { flex: 1, fontSize: 14, fontWeight: '700', color: COLORS.midnight },
   activePulseWrap: { width: 22, alignItems: 'center', justifyContent: 'center' },
   activePulse: { width: 10, height: 10, borderRadius: 5, backgroundColor: COLORS.lime },
-  activeTitle: { fontSize: 16, fontWeight: '800', color: COLORS.white, letterSpacing: -0.2 },
+  activeTitle: { fontSize: 16, fontWeight: '800', color: COLORS.white },
   activeDetail: { ...TYPE.small, color: COLORS.onDark, marginTop: 2 },
 
   search: {
@@ -613,7 +613,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
     alignItems: 'center', justifyContent: 'center',
   },
-  searchText: { flex: 1, ...TYPE.subhead, fontSize: 19, fontWeight: '800', color: COLORS.midnight, letterSpacing: -0.4 },
+  searchText: { flex: 1, ...TYPE.subhead, fontSize: 19, fontWeight: '800', color: COLORS.midnight, letterSpacing: -0.3 },
   searchGo: {
     width: 48, height: 48, borderRadius: 24,
     backgroundColor: COLORS.midnight,

@@ -1,7 +1,9 @@
 // Driver's end-of-trip screen: what they earned, the journey, a rating for
 // the passenger, and back to the road.
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, ScrollView, Animated, Easing } from 'react-native';
+import { View, StyleSheet, SafeAreaView, ScrollView, Animated, Easing } from 'react-native';
+import { Text } from '../../../components/ui/Text';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { doc, onSnapshot, getDoc, setDoc } from 'firebase/firestore';
@@ -17,6 +19,8 @@ import { paidByCardInstead } from '../../../utils/cardSwitch';
 import { extendedState, extraAmount } from '../../../utils/extendedTrip';
 
 export default function RideCompletedScreen() {
+  // No tab bar on a job (navigation/DriverTabs.js): keep clear of the phone's own bar.
+  const insets = useSafeAreaInsets();
   const route = useRoute();
   const navigation = useNavigation();
   // payByCard: the driver chose "Customer wants to pay by card" as they
@@ -62,6 +66,12 @@ export default function RideCompletedScreen() {
   // moment after completion; the estimate shows until then.
   const earned = Number(fare.finalTotal ?? fare.total ?? ride.fareEstimate ?? 0);
   const settled = fare.finalTotal !== undefined;
+  // Ended away from the drop-off: the server works out the fare so far a
+  // moment after completion (functions/index.js settleDriverEndedEarly).
+  // Until then the full fare would show and then drop, so show neither.
+  const pricingEarlyEnd = ride.completedAwayFromDropoff === true && !ride.endedEarlyBy &&
+    fare.fullTotal === undefined && !ride.extendedTrip && fare.finalTotal === undefined;
+  const amountText = pricingEarlyEnd ? '…' : money(earned, currency);
   const distance = ride.route?.distanceKm ? distanceText(ride.route.distanceKm) : null;
   const duration = ride.route?.durationMinutes ? `${Math.ceil(ride.route.durationMinutes)} min` : null;
 
@@ -118,16 +128,18 @@ export default function RideCompletedScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: SPACE[10] + insets.bottom }]} showsVerticalScrollIndicator={false}>
         <Animated.View style={{ opacity: fade, transform: [{ translateY: rise }] }}>
           <Card tone="dark" style={styles.hero}>
             <View style={styles.heroBadge}>
               <Ionicons name="checkmark" size={22} color={COLORS.midnight} />
             </View>
             <Text style={styles.heroLabel}>Trip complete</Text>
-            <Text style={styles.heroAmount}>{money(earned, currency)}</Text>
+            <Text style={styles.heroAmount}>{amountText}</Text>
             <Text style={styles.heroSub}>
-              {ride.paymentStatus === 'no_charge'
+              {pricingEarlyEnd
+                ? 'Working out the fare so far'
+                : ride.paymentStatus === 'no_charge'
                 ? 'The passenger had nothing to pay on this trip, so nothing was earned.'
                 : ride.collectBy === 'account'
                 ? `On ${ride.account?.company || 'the client'}'s account. Your fleet pays you.`
@@ -212,7 +224,7 @@ export default function RideCompletedScreen() {
             ))}
             <View style={[styles.lineRow, styles.totalRow]}>
               <Text style={styles.totalLabel}>{fare.vat > 0 ? 'Fare (incl. VAT)' : 'Fare'}</Text>
-              <Text style={styles.totalLabel}>{money(earned, currency)}</Text>
+              <Text style={styles.totalLabel}>{amountText}</Text>
             </View>
           </Card>
         ) : null}
