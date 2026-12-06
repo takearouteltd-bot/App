@@ -62,6 +62,12 @@ export default function RideCompletedScreen() {
   // moment after completion; the estimate shows until then.
   const earned = Number(fare.finalTotal ?? fare.total ?? ride.fareEstimate ?? 0);
   const settled = fare.finalTotal !== undefined;
+  // Ended away from the drop-off: the server works out the fare so far a
+  // moment after completion (functions/index.js settleDriverEndedEarly).
+  // Until then the full fare would show and then drop, so show neither.
+  const pricingEarlyEnd = ride.completedAwayFromDropoff === true && !ride.endedEarlyBy &&
+    fare.fullTotal === undefined && !ride.extendedTrip && fare.finalTotal === undefined;
+  const amountText = pricingEarlyEnd ? '…' : money(earned, currency);
   const distance = ride.route?.distanceKm ? distanceText(ride.route.distanceKm) : null;
   const duration = ride.route?.durationMinutes ? `${Math.ceil(ride.route.durationMinutes)} min` : null;
 
@@ -125,9 +131,11 @@ export default function RideCompletedScreen() {
               <Ionicons name="checkmark" size={22} color={COLORS.midnight} />
             </View>
             <Text style={styles.heroLabel}>Trip complete</Text>
-            <Text style={styles.heroAmount}>{money(earned, currency)}</Text>
+            <Text style={styles.heroAmount}>{amountText}</Text>
             <Text style={styles.heroSub}>
-              {ride.paymentStatus === 'no_charge'
+              {pricingEarlyEnd
+                ? 'Working out the fare so far'
+                : ride.paymentStatus === 'no_charge'
                 ? 'The passenger had nothing to pay on this trip, so nothing was earned.'
                 : ride.collectBy === 'account'
                 ? `On ${ride.account?.company || 'the client'}'s account. Your fleet pays you.`
@@ -212,7 +220,7 @@ export default function RideCompletedScreen() {
             ))}
             <View style={[styles.lineRow, styles.totalRow]}>
               <Text style={styles.totalLabel}>{fare.vat > 0 ? 'Fare (incl. VAT)' : 'Fare'}</Text>
-              <Text style={styles.totalLabel}>{money(earned, currency)}</Text>
+              <Text style={styles.totalLabel}>{amountText}</Text>
             </View>
           </Card>
         ) : null}

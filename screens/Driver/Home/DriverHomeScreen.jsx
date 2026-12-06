@@ -609,13 +609,18 @@ export default function DriverHomeScreen() {
   // Every job still looking for a driver. One listener for as long as the
   // driver is online: it used to restart on every location update (every 4
   // seconds), which made jobs vanish and reappear and held back price offers.
+  // These job lists ignore the phone's saved copy (fromCache) and wait for
+  // the server: they stop while the driver is on a job, and when they start
+  // again the saved copy can still hold the job just finished, which then
+  // flashed up as a new offer for a second (M&S video, 6 Dec 2026).
   useEffect(() => {
     if (!isOnline || !isApproved) {
       setSearchingRides([]);
       return undefined;
     }
     const q = query(collection(db, 'rides'), where('status', '==', 'searching'));
-    return onSnapshot(q, (snapshot) => {
+    return onSnapshot(q, { includeMetadataChanges: true }, (snapshot) => {
+      if (snapshot.metadata.fromCache) return;
       setSearchingRides(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
   }, [isOnline, isApproved]);
@@ -632,7 +637,9 @@ export default function DriverHomeScreen() {
     const q = query(collection(db, 'fleetJobOffers'), where('fleetId', '==', fleetId));
     return onSnapshot(
       q,
-      (snapshot) => setFleetRides(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      { includeMetadataChanges: true },
+      (snapshot) => !snapshot.metadata.fromCache &&
+        setFleetRides(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))),
       () => setFleetRides([])
     );
   }, [isOnline, isApproved, fleetId]);
@@ -648,7 +655,9 @@ export default function DriverHomeScreen() {
     const q = query(collection(db, 'fleetJobOffers'), where('network', '==', true));
     return onSnapshot(
       q,
-      (snapshot) => setNetworkRides(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      { includeMetadataChanges: true },
+      (snapshot) => !snapshot.metadata.fromCache &&
+        setNetworkRides(snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))),
       () => setNetworkRides([])
     );
   }, [isOnline, isApproved]);
