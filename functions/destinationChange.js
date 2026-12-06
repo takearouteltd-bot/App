@@ -182,7 +182,10 @@ module.exports = (deps) => {
    * @return {Promise<Object>} Raw config for fareFor.
    */
   async function pricingConfig(ride) {
-    const raw = await shared.rawConfig();
+    // A fleet's phone job is priced at that fleet's own prices, if it has
+    // them (fleet.js withFleetPrices).
+    const raw = ride.source === "phone" && typeof ride.fleetId === "string" ?
+      await shared.phonePricing(ride.fleetId) : await shared.rawConfig();
     const surge = Number(ride.fare && ride.fare.surgeMultiplier);
     return Object.assign({}, raw,
         {surge: {multiplier: surge >= 1 ? surge : 1}});
@@ -217,7 +220,7 @@ module.exports = (deps) => {
     const vatPercent = Number.isFinite(Number(old.vatPercent)) ?
       Number(old.vatPercent) : normal.vatPercent;
     const fare = Object.assign({}, old, {total: r2(total), vatPercent});
-    ["pricing", "firstMile", "perMile", "baseFare", "distanceFare",
+    ["pricing", "firstMile", "perMile", "mileRates", "baseFare", "distanceFare",
       "timeFare", "stops", "perStop", "stopCharge", "distanceInMiles"]
         .forEach((k) => {
           if (normal[k] !== undefined) fare[k] = normal[k];

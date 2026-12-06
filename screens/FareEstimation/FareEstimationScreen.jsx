@@ -229,6 +229,9 @@ export default function FareEstimationScreen({ route }) {
         pricing: priced.pricing,
         firstMile: priced.firstMile,
         perMile: priced.perMile,
+        // Always written: tells the server this build prices each mile on
+        // its own (functions/index.js checkAppFare).
+        mileRates: priced.mileRates.map((r) => Number(r.toFixed(2))),
         minimumApplied: priced.minimumApplied,
         baseFare: Number(baseFare.toFixed(2)),
         distanceFare: Number(distanceFare.toFixed(2)),

@@ -37,6 +37,14 @@ export const DEFAULT_APP_CONFIG = {
     xlPerStop: 0,
     executivePerStop: 0,
     wheelchairPerStop: 0,
+    // Miles 2 to 10 each at their own price (normalMile2 ... normalMile10,
+    // M&S Dec 2026). Blank (null) = the category's per-mile price, which is
+    // also the price of every mile after the 10th. utils/fares.js.
+    ...Object.fromEntries(
+      ['normal', 'priority', 'urgent', 'xl', 'executive', 'wheelchair'].flatMap((k) =>
+        [2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => [`${k}Mile${n}`, null])
+      )
+    ),
     ratePerMinute: 0,
     minimumFare: 0,
     // 1 = a passenger who ends the trip early pays the whole fare

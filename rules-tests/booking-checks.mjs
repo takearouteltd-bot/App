@@ -16,12 +16,13 @@ import http from 'node:http';
 
 // Fake Google Routes: 1 mile, 5 minutes, unless switched off.
 let routesDown = false;
+let routeMeters = 1609;
 const fake = http.createServer((req, res) => {
   req.resume();
   req.on('end', () => {
     if (routesDown) { res.writeHead(500); return res.end('{}'); }
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ routes: [{ distanceMeters: 1609, duration: '300s' }] }));
+    res.end(JSON.stringify({ routes: [{ distanceMeters: routeMeters, duration: '300s' }] }));
   });
 });
 await new Promise((r) => fake.listen(8999, '127.0.0.1', r));
@@ -263,6 +264,27 @@ r = await settled(id);
 assert.equal(val(r.pricing), 'checked'); assert.equal(Number(val(r.priceCheck.mapValue.fields.expectedTotal)), FULL);
 await adminSet(`rides/${id}`, { status: 'completed' }, true);
 await adminSet('config/app', { fares: { normalPerStop: 0 } }, true);
+
+step('mile prices (Dec 2026): each mile at its own price; an old build (no mileRates) is checked at one price per mile');
+routeMeters = 9656; // 6.0 miles
+await adminSet('config/app', { fares: { normalFirstMile: 5, normalPerMile: 1, normalMile6: 5 } }, true);
+const sixMiles = (fare) => addDoc(collection(R.db, 'rides'), { riderId: rider, status: 'searching', rideType: 'RouteMini', pickupLocation: REDDITCH, dropoffLocation: { latitude: 52.31, longitude: -1.94, address: 'Town' }, fare: { vatPercent: 20, stopCharge: 0, stops: 0, ...fare }, paymentMethod: 'card' }).then((x) => x.id);
+const RATES = [1, 1, 1, 1, 5, 1, 1, 1, 1];
+// Mile 1 5.00 + miles 2-5 4 x 1.00 + mile 6 5.00 = 14.00, 16.80 with VAT.
+id = await sixMiles({ total: 16.8, mileRates: RATES });
+r = await settled(id);
+assert.equal(val(r.pricing), 'checked'); assert.equal(Number(val(r.priceCheck.mapValue.fields.expectedTotal)), 16.8);
+await adminSet(`rides/${id}`, { status: 'completed' }, true);
+// The same build at the old one-price-a-mile sum (5.00 + 5 x 1.00, 12.00 with VAT) is refused...
+id = await sixMiles({ total: 12, mileRates: RATES });
+assert.equal(val((await settled(id)).cancelReason), 'price_changed');
+// ...but an older app, which prices that way, still books.
+id = await sixMiles({ total: 12 });
+r = await settled(id);
+assert.equal(val(r.pricing), 'checked'); assert.equal(Number(val(r.priceCheck.mapValue.fields.expectedTotal)), 12);
+await adminSet(`rides/${id}`, { status: 'completed' }, true);
+await adminSet('config/app', { fares: {} }, true);
+routeMeters = 1609;
 
 step('price: an unknown car type is refused; Google down falls back to straight-line and lets an honest booking through');
 id = await book(R, rider, REDDITCH, {});

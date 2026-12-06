@@ -1,8 +1,10 @@
 // utils/fares.js
-// First-mile pricing: each job category has a price for the first mile
-// (the least a trip costs) and a price for every mile after it, charged by
-// the tenth of a mile. No base fare. Example, Normal at 4.50 + 1.00 a mile:
-// 1 mi 4.50, 2 mi 5.50, 3 mi 6.50, 3.2 mi 6.70, 4 mi 7.50.
+// Mile pricing: each job category has a price for the first mile (the
+// least a trip costs), its own price for each of miles 2 to 10, and one
+// price for every mile after the 10th, charged by the tenth of a mile. No
+// base fare. A mile 2-10 left blank costs the per-mile price. Example,
+// Normal at 5.00, miles 2-5 at 1.00, mile 6 at 5.00, after that 1.00:
+// 1 mi 5.00, 3 mi 7.00, 3.2 mi 7.20, 6 mi 14.00, 12 mi 20.00.
 //
 // The server works the same fare out again before a driver can take the job
 // (functions/fleet.js fareFor), and the dashboard shows it on the Fares
@@ -33,11 +35,35 @@ export function milesFromKm(km) {
 // extra miles and minutes).
 export function classPrices(fares, rideType) {
   const key = PRICE_KEY[rideType] || 'normal';
+  const perMile = Number(fares[`${key}PerMile`]) || 0;
   return {
     firstMile: Number(fares[`${key}FirstMile`]) || 0,
-    perMile: Number(fares[`${key}PerMile`]) || 0,
+    perMile,
+    mileRates: mileRatesOf(fares, key, perMile),
     perStop: Math.max(0, Number(fares[`${key}PerStop`]) || 0),
   };
+}
+
+// The prices of miles 2 to 10: the mile's own price, else the per-mile
+// price. Same as functions/fleet.js mileRatesOf.
+export function mileRatesOf(fares, key, perMile) {
+  const out = [];
+  for (let n = 2; n <= 10; n++) {
+    const raw = fares ? fares[`${key}Mile${n}`] : undefined;
+    const v = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
+    out.push(Number.isFinite(v) && v >= 0 ? v : perMile);
+  }
+  return out;
+}
+
+// The miles after the first, each at its own price, part miles by the
+// tenth: 3.2 mi = mile 2 + mile 3 + 0.2 of mile 4. Same as fleet.js milesFare.
+export function milesFare(miles, rates, after) {
+  let sum = 0;
+  for (let n = 2; n <= 10; n++) {
+    sum += rates[n - 2] * Math.min(1, Math.max(0, miles - (n - 1)));
+  }
+  return sum + Math.max(0, miles - 10) * after;
 }
 
 /**
@@ -55,9 +81,9 @@ export function classPrices(fares, rideType) {
  *   minimum fare.
  */
 export function priceTrip(fares, rideType, distanceKm, durationMinutes, surge = 1, stopCount = 0) {
-  const { firstMile, perMile, perStop } = classPrices(fares, rideType);
+  const { firstMile, perMile, mileRates, perStop } = classPrices(fares, rideType);
   const miles = milesFromKm(distanceKm);
-  const distanceFare = Math.max(0, miles - 1) * perMile;
+  const distanceFare = milesFare(miles, mileRates, perMile);
   const timeFare = (Number(durationMinutes) || 0) * (Number(fares.ratePerMinute) || 0);
   const stops = Math.max(0, Math.floor(Number(stopCount) || 0));
   const stopCharge = stops * perStop;
@@ -67,6 +93,7 @@ export function priceTrip(fares, rideType, distanceKm, durationMinutes, surge = 
     pricing: 'first_mile',
     firstMile,
     perMile,
+    mileRates,
     baseFare: firstMile,
     distanceFare,
     timeFare,

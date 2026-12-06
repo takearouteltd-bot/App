@@ -86,6 +86,27 @@ assert.equal(Math.round((viaPaid.fares.RouteMini - viaFree.fares.RouteMini) * 10
 assert.equal(viaPaid.fares.RouteExecutive, viaFree.fares.RouteExecutive, 'Executive has no stop price set');
 await adminSet('config/app', { fares: FARES }, true);
 
+step('mile prices: miles 2-10 at 2.00 instead of 1.00 put 9 x 1.00 + VAT on a trip over 10 miles');
+const base = await O.call('quoteFleetBooking', { pickup: T5, dropoff: PAD });
+const dearer = Object.fromEntries([2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => [`normalMile${n}`, 2]));
+await adminSet('config/app', { fares: { ...FARES, ...dearer } }, true);
+const byMile = await O.call('quoteFleetBooking', { pickup: T5, dropoff: PAD });
+assert.ok(base.distanceKm * 0.621371 > 10.5, 'the trip is over 10 miles');
+assert.equal(Math.round((byMile.fares.RouteMini - base.fares.RouteMini) * 100) / 100, 10.8);
+assert.equal(byMile.fares.RouteExecutive, base.fares.RouteExecutive);
+
+step("a fleet's own prices price its phone bookings; TakeARoute's mile prices do not leak into them");
+await adminSet(`fleets/${created.fleetId}`, { ownFares: true, fares: { normalFirstMile: 4.5, normalPerMile: 1 } }, true);
+const own = await O.call('quoteFleetBooking', { pickup: T5, dropoff: PAD });
+assert.equal(own.fares.RouteMini, base.fares.RouteMini, 'own list: every mile at its 1.00');
+assert.equal(own.fares.RouteExecutive, base.fares.RouteExecutive, 'a type it did not price stays on TakeARoute prices');
+await adminSet(`fleets/${created.fleetId}`, { ownFares: true, fares: { normalFirstMile: 4.5, normalPerMile: 1, normalMile2: 3 } }, true);
+assert.equal(Math.round(((await O.call('quoteFleetBooking', { pickup: T5, dropoff: PAD })).fares.RouteMini - base.fares.RouteMini) * 100) / 100, 2.4);
+await assert.rejects(updateDoc(doc(O.db, 'fleets', created.fleetId), { fares: { normalPerMile: 0 } }), 'the fleet owner cannot set its own prices');
+await adminSet(`fleets/${created.fleetId}`, { ownFares: false }, true);
+assert.equal((await O.call('quoteFleetBooking', { pickup: T5, dropoff: PAD })).fares.RouteMini, byMile.fares.RouteMini, 'off: TakeARoute prices again');
+await adminSet('config/app', { fares: FARES }, true);
+
 step('address search');
 const places = await O.call('fleetPlaceSearch', { input: 'Paddington station' });
 assert.ok(places.results.length > 0, 'no places');
