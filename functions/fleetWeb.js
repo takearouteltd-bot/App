@@ -457,14 +457,15 @@ module.exports = (deps) => {
 
   /* Fares for every car type the fleet offers. */
   out.webQuote = functions.https.onCall(async (data) => {
-    const {settings} = await sessionFor(data && data.token, true);
+    const {settings, fleet} = await sessionFor(data && data.token, true);
     const pickup = booking.point(data && data.pickup);
     const dropoff = booking.point(data && data.dropoff);
     if (!pickup || !dropoff) {
       throw new HttpsError("invalid-argument",
           "Choose a pickup and a destination.");
     }
-    const q = await booking.quoteTypes(pickup, dropoff, [], settings.types);
+    const q = await booking.quoteTypes(pickup, dropoff, [], settings.types,
+        fleet);
     return {durationMinutes: q.durationMinutes, currency: q.currency,
       fares: settings.types.map((t) => Object.assign({id: t, fare: q.fares[t]},
           TYPE_INFO[t]))};

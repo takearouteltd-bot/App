@@ -488,7 +488,7 @@ module.exports = (deps) => {
       let quote;
       try {
         quote = await booking.quoteOne(s.pickup, s.dropoff,
-            rideTypeFor(s.passengers));
+            rideTypeFor(s.passengers), c.fleet);
       } catch (error) {
         console.error("Phone bot: quote", error.message);
         return backup(c, "route");
@@ -855,7 +855,7 @@ module.exports = (deps) => {
   });
 
   out.bookingLinkQuote = functions.https.onCall(async (data) => {
-    const {ref} = await linkFor(data && data.token, true);
+    const {ref, fleet} = await linkFor(data && data.token, true);
     const pickup = booking.point(data && data.pickup);
     const dropoff = booking.point(data && data.dropoff);
     if (!pickup || !dropoff) {
@@ -864,7 +864,7 @@ module.exports = (deps) => {
     }
     await countLookup(ref);
     const q = await booking.quoteOne(pickup, dropoff,
-        rideTypeFor(data.passengers));
+        rideTypeFor(data.passengers), fleet);
     return {fare: q.total, currency: q.currency,
       durationMinutes: q.durationMinutes};
   });

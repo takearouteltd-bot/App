@@ -138,6 +138,10 @@ const FARE_DEFAULTS = {
   normalPerStop: 0, priorityPerStop: 0, urgentPerStop: 0, xlPerStop: 0,
   executivePerStop: 0, wheelchairPerStop: 0,
   ratePerMinute: 0, minimumFare: 0, vatPercent: 20,
+  // Miles 2 to 10 each have their own price (normalMile2 ... normalMile10,
+  // M&S, Dec 2026); a mile left blank costs the class's PerMile, which is
+  // also the price of every mile after the 10th. Not here, so blank stays
+  // blank: see mileRatesOf.
 };
 
 const JOIN_CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -321,6 +325,41 @@ module.exports = (deps) => {
   }
 
   /**
+   * The prices of miles 2 to 10 for a class: its own price where one is
+   * set, else its per-mile price. Same as App/utils/fares.js mileRatesOf.
+   * @param {Object} fares config/app fares (or a fleet's).
+   * @param {string} key Price prefix ("normal").
+   * @param {number} perMile The class's per-mile price.
+   * @return {Array<number>} Nine prices, mile 2 first.
+   */
+  function mileRatesOf(fares, key, perMile) {
+    const out = [];
+    for (let n = 2; n <= 10; n++) {
+      const raw = fares ? fares[`${key}Mile${n}`] : undefined;
+      const v = raw === null || raw === undefined || raw === "" ? NaN :
+        Number(raw);
+      out.push(Number.isFinite(v) && v >= 0 ? v : perMile);
+    }
+    return out;
+  }
+
+  /**
+   * The miles after the first, each at its own price, part miles by the
+   * tenth: 3.2 mi = mile 2 + mile 3 + 0.2 of mile 4.
+   * @param {number} miles Trip miles, to a tenth.
+   * @param {Array<number>} rates Miles 2 to 10.
+   * @param {number} after Each mile after the 10th.
+   * @return {number} Distance fare.
+   */
+  function milesFare(miles, rates, after) {
+    let sum = 0;
+    for (let n = 2; n <= 10; n++) {
+      sum += rates[n - 2] * Math.min(1, Math.max(0, miles - (n - 1)));
+    }
+    return sum + Math.max(0, miles - 10) * after;
+  }
+
+  /**
    * The fare for a route, worked out exactly as the passenger app does
    * (App/utils/fares.js priceTrip), without a promo. First-mile pricing:
    * the category's first-mile price, then its per-mile price for every
@@ -331,14 +370,17 @@ module.exports = (deps) => {
    * @param {Object} raw config/app document data.
    * @param {Object} route {distanceKm, durationMinutes, stops}
    * @param {string} rideType Vehicle class id.
+   * @param {Object=} opts {legacy: true} prices every mile after the first
+   *   at PerMile, as app builds from before mile prices do.
    * @return {Object} The ride's fare object.
    */
-  function fareFor(raw, route, rideType) {
+  function fareFor(raw, route, rideType, opts) {
     const f = Object.assign({}, FARE_DEFAULTS);
     Object.keys(FARE_DEFAULTS).forEach((k) => {
       const v = raw && raw.fares ? Number(raw.fares[k]) : NaN;
       if (Number.isFinite(v) && v >= 0) f[k] = v;
     });
+    const legacy = Boolean(opts && opts.legacy);
     const surgeRaw = raw && raw.surge ? Number(raw.surge.multiplier) : 1;
     const surge = Number.isFinite(surgeRaw) && surgeRaw >= 1 ? surgeRaw : 1;
     const key = RIDE_TYPES[rideType] || "normal";
@@ -346,7 +388,12 @@ module.exports = (deps) => {
     const perMile = f[key + "PerMile"];
     // Charged to the tenth of a mile, as shown: 2.45 mi is 2.5.
     const miles = Math.round(route.distanceKm * 0.621371 * 10) / 10;
-    const distanceFare = Math.max(0, miles - 1) * perMile;
+    // Each mile at its own price, part miles by the tenth. App builds from
+    // before mile prices (1.0.46 and older) charge PerMile for every mile:
+    // checkAppFare checks their bookings with opts.legacy.
+    const rates = legacy ? null : mileRatesOf(raw && raw.fares, key, perMile);
+    const distanceFare = rates ? milesFare(miles, rates, perMile) :
+      Math.max(0, miles - 1) * perMile;
     const timeFare = route.durationMinutes * f.ratePerMinute;
     const perStop = f[key + "PerStop"] || 0;
     const stops = Math.max(0, Math.floor(Number(route.stops) || 0));
@@ -364,6 +411,7 @@ module.exports = (deps) => {
       pricing: "first_mile",
       firstMile: r2(firstMile),
       perMile: r2(perMile),
+      mileRates: rates ? rates.map(r2) : null,
       baseFare: r2(firstMile),
       distanceFare: r2(distanceFare),
       timeFare: r2(timeFare),
@@ -396,6 +444,56 @@ module.exports = (deps) => {
       agreedPrice: true,
       quotedTotal: base.total,
     });
+  }
+
+  /* A FLEET'S OWN PRICES (M&S, Dec 2026: "we need a fare setting for every
+     fleet in admin"). An admin can give a fleet its own prices
+     (fleets/{id}.ownFares true, fleets/{id}.fares: the same price fields
+     as config/app fares, every class, mile 1 to 10 and after). They price
+     that fleet's phone bookings: the booking form, the phone bot, the
+     booking link and changes to those jobs. App bookings, and every fleet
+     without its own prices, use TakeARoute's prices (config/app). */
+  const FLEET_PRICE_FIELD = new RegExp(
+      "^(normal|priority|urgent|xl|executive|wheelchair)" +
+      "(FirstMile|PerMile|PerStop|Mile([2-9]|10))$|^minimumFare$");
+
+  /**
+   * config/app with a fleet's own prices in place of TakeARoute's, when it
+   * has them.
+   * @param {Object} raw config/app data.
+   * @param {Object} fleet Fleet data.
+   * @return {Object} Raw config for fareFor.
+   */
+  function withFleetPrices(raw, fleet) {
+    if (!fleet || fleet.ownFares !== true || !fleet.fares ||
+        typeof fleet.fares !== "object") {
+      return raw;
+    }
+    const fares = Object.assign({}, (raw && raw.fares) || {});
+    Object.keys(fleet.fares).forEach((k) => {
+      if (FLEET_PRICE_FIELD.test(k)) fares[k] = fleet.fares[k];
+    });
+    // A blank mile on the fleet's list costs the fleet's per-mile price,
+    // never TakeARoute's price for that mile.
+    Object.keys(fares).forEach((k) => {
+      if (/Mile([2-9]|10)$/.test(k) && !(k in fleet.fares)) delete fares[k];
+    });
+    return Object.assign({}, raw, {fares});
+  }
+
+  /**
+   * The prices for a fleet's phone booking.
+   * @param {Object|string} fleet Fleet data, or its id.
+   * @return {Promise<Object>} Raw config for fareFor.
+   */
+  async function phonePricing(fleet) {
+    let data = fleet;
+    if (typeof fleet === "string") {
+      const snap = await db.collection("fleets").doc(fleet).get()
+          .catch(() => null);
+      data = snap && snap.exists ? snap.data() : null;
+    }
+    return withFleetPrices(await rawConfig(), data);
   }
 
   /**
@@ -435,11 +533,15 @@ module.exports = (deps) => {
       route = {distanceKm: km, durationMinutes: 0, stops: stops.length};
       source = "straight_line";
     }
+    const noStops = Object.assign({}, route, {stops: 0});
+    const legacy = {legacy: true};
     return {fare: fareFor(raw, route, ride.rideType), raw,
       // The same trip with no stop charge: what app builds from before
       // per-stop prices worked out (checkAppFare).
-      fareNoStopCharge: fareFor(raw, Object.assign({}, route, {stops: 0}),
-          ride.rideType),
+      fareNoStopCharge: fareFor(raw, noStops, ride.rideType),
+      // Every mile at PerMile: app builds from before mile prices.
+      fareLegacy: fareFor(raw, route, ride.rideType, legacy),
+      fareLegacyNoStopCharge: fareFor(raw, noStops, ride.rideType, legacy),
       distanceKm: route.distanceKm, durationMinutes: route.durationMinutes,
       source};
   }
@@ -451,6 +553,7 @@ module.exports = (deps) => {
     deps.shared.routeFor = routeFor;
     deps.shared.fareFor = fareFor;
     deps.shared.rawConfig = rawConfig;
+    deps.shared.phonePricing = phonePricing;
   }
 
   /**
@@ -3123,7 +3226,7 @@ module.exports = (deps) => {
   /* Distance, time and the fare for each vehicle class, for the booking
      form. */
   out.quoteFleetBooking = functions.https.onCall(async (data, context) => {
-    await assertFleetManager(context, false);
+    const me = await assertFleetManager(context, false);
     const pickup = point(data && data.pickup);
     const dropoff = point(data && data.dropoff);
     const stops = ((data && data.stops) || []).map(point).filter(Boolean)
@@ -3133,7 +3236,7 @@ module.exports = (deps) => {
           "Choose a pickup and a drop-off.");
     }
     const [route, raw] = await Promise.all([
-      routeFor(pickup, dropoff, stops), rawConfig()]);
+      routeFor(pickup, dropoff, stops), phonePricing(me.fleet)]);
     const fares = {};
     BOOKABLE_TYPES.forEach((id) => {
       fares[id] = fareFor(raw, route, id).total;
@@ -3223,7 +3326,8 @@ module.exports = (deps) => {
     }
 
     const [route, raw, cfg] = await Promise.all([
-      routeFor(pickup, dropoff, stops), rawConfig(), loadAppConfig()]);
+      routeFor(pickup, dropoff, stops), phonePricing(me.fleet),
+      loadAppConfig()]);
     let fare = fareFor(raw, route, rideType);
     const agreed = d.agreedPrice !== undefined && d.agreedPrice !== null &&
       d.agreedPrice !== "" ? Number(d.agreedPrice) : null;
@@ -3358,11 +3462,12 @@ module.exports = (deps) => {
    * @param {Object} pickup Point.
    * @param {Object} dropoff Point.
    * @param {string} rideType Vehicle class.
+   * @param {Object|string} fleet The fleet (or its id): its own prices.
    * @return {Promise<Object>} {distanceKm, durationMinutes, total, currency}
    */
-  async function quoteOne(pickup, dropoff, rideType) {
+  async function quoteOne(pickup, dropoff, rideType, fleet) {
     const [route, raw] = await Promise.all([
-      routeFor(pickup, dropoff, []), rawConfig()]);
+      routeFor(pickup, dropoff, []), phonePricing(fleet)]);
     const fare = fareFor(raw, route, rideType);
     return {distanceKm: Number(route.distanceKm.toFixed(2)),
       durationMinutes: Math.round(route.durationMinutes),
@@ -3375,11 +3480,12 @@ module.exports = (deps) => {
    * @param {Object} dropoff Point.
    * @param {Array} stops Points in between.
    * @param {Array} types Vehicle class ids.
+   * @param {Object|string} fleet The fleet (or its id): its own prices.
    * @return {Promise<Object>} {distanceKm, durationMinutes, fares, currency}
    */
-  async function quoteTypes(pickup, dropoff, stops, types) {
+  async function quoteTypes(pickup, dropoff, stops, types, fleet) {
     const [route, raw] = await Promise.all([
-      routeFor(pickup, dropoff, stops || []), rawConfig()]);
+      routeFor(pickup, dropoff, stops || []), phonePricing(fleet)]);
     const fares = {};
     let currency = "GBP";
     types.forEach((t) => {
@@ -3698,7 +3804,7 @@ module.exports = (deps) => {
     }
     if (moved || rideType !== ride.rideType || priceGiven) {
       const [route, raw] = await Promise.all([
-        routeFor(pickup, dropoff, stops), rawConfig()]);
+        routeFor(pickup, dropoff, stops), phonePricing(ride.fleetId)]);
       let fare = fareFor(raw, route, rideType);
       // Keep an agreed price unless the office cleared or changed it.
       const keep = !priceGiven && ride.fare && ride.fare.agreedPrice === true ?

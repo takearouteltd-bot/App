@@ -4451,7 +4451,14 @@ async function checkAppFare(rideId, ride) {
   // having every booking with a stop refused until the passenger updates.
   const chargesStops = typeof (ride.fare && ride.fare.stopCharge) ===
     "number";
-  const fare = chargesStops ? priced.fare : priced.fareNoStopCharge;
+  // App builds from before mile prices (1.0.46 and older) write no
+  // fare.mileRates and charge every mile after the first at the per-mile
+  // price; they are checked against that sum until passengers update,
+  // rather than having their bookings refused.
+  const mileApp = Array.isArray(ride.fare && ride.fare.mileRates);
+  const fare = chargesStops ?
+    (mileApp ? priced.fare : priced.fareLegacy) :
+    (mileApp ? priced.fareNoStopCharge : priced.fareLegacyNoStopCharge);
   // A discount only counts with a promo code (checked below). Without
   // this, an altered app could book with discount 1 and no code: a free
   // ride, nothing held, nothing paid to the driver.
