@@ -14,6 +14,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { personName } from './format';
 
 const RECENT_KEY = 'bookingFor.recent.v1';
 const RECENT_MAX = 6;
@@ -90,10 +91,10 @@ export function riderOnTrip(ride, riderData) {
   const pf = ride?.passengerFor;
   if (pf?.name) {
     const booker = ride?.bookedByName || String(own).split(' ')[0] || '';
-    return { name: pf.name, bookedBy: booker, forSomeone: true, photo: null };
+    return { name: personName(pf.name), bookedBy: personName(booker), forSomeone: true, photo: null };
   }
   return {
-    name: own || 'Passenger',
+    name: personName(own) || 'Passenger',
     bookedBy: '',
     forSomeone: false,
     photo: riderData?.profileImage || riderData?.photoURL || null,

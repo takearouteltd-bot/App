@@ -1,7 +1,8 @@
 // components/ui/SelectField.jsx
 // A dropdown that matches the kit's Field: tap it, pick from a sheet.
 import React, { useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { FlatList, Modal, Pressable, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Text } from './Text';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADIUS, SHADOW, SPACE, TYPE } from './kit';
 

@@ -3,7 +3,8 @@
 // reference. A Modal is used rather than Alert because Android shows at most
 // three Alert buttons.
 import React, { useEffect, useState } from 'react';
-import { TouchableOpacity, Modal, View, Text, Linking, Pressable, StyleSheet } from 'react-native';
+import { TouchableOpacity, Modal, View, Linking, Pressable, StyleSheet } from 'react-native';
+import { Text } from './ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';

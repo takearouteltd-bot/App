@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   SafeAreaView,
   TouchableOpacity,
 } from 'react-native';
+import { Text } from '../../components/ui/Text';
 import { Alert } from '../../components/ui/alert';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import CarMarker from '../../components/CarMarker';
@@ -631,5 +631,5 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
     backgroundColor: COLORS.redSoft,
   },
-  endEarlyText: { fontSize: 16, fontWeight: '800', color: COLORS.red, letterSpacing: -0.2 },
+  endEarlyText: { fontSize: 16, fontWeight: '800', color: COLORS.red },
 });

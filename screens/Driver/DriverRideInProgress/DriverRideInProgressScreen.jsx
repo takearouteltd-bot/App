@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   SafeAreaView,
   TouchableOpacity,
@@ -11,6 +10,8 @@ import {
   Linking,
   ScrollView,
 } from 'react-native';
+import { Text } from '../../../components/ui/Text';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Alert } from '../../../components/ui/alert';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import RouteDirections from '../../../components/RouteDirections';
@@ -59,6 +60,8 @@ const metresBetween = (a, b) => {
 };
 
 export default function DriverRideInProgressScreen() {
+  // No tab bar on a job (navigation/DriverTabs.js): keep clear of the phone's own bar.
+  const insets = useSafeAreaInsets();
   const route = useRoute();
   const navigation = useNavigation();
   const { rideId } = route.params;
@@ -484,7 +487,7 @@ export default function DriverRideInProgressScreen() {
         </View>
       ) : null}
 
-      <Animated.View style={[styles.sheet, { height: sheetHeight }]}>
+      <Animated.View style={[styles.sheet, { height: sheetHeight, paddingBottom: SPACE[6] + insets.bottom }]}>
         <TouchableOpacity
           style={styles.handle}
           onPress={toggleMinimize}

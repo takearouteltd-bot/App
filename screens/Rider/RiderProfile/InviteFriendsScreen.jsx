@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Share } from 'react-native';
+import { View, StyleSheet, Share } from 'react-native';
+import { Text } from '../../../components/ui/Text';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../../../config/firebase';
 import { useAppConfig, money } from '../../../utils/appConfig';

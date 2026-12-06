@@ -1,7 +1,8 @@
 import "./config/firebase";
 import "react-native-gesture-handler";
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { LogBox, View, Text } from "react-native";
+import { LogBox, View } from "react-native";
+import { Text } from "./components/ui/Text";
 import { NavigationContainer, createNavigationContainerRef } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { auth, db } from "./config/firebase";

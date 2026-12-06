@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, StyleSheet, RefreshControl, Linking } from "react-native";
+import { View, StyleSheet, RefreshControl, Linking } from "react-native";
+import { Text } from "../../../components/ui/Text";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { getAuth } from "firebase/auth";
 import { doc, getDoc, getFirestore } from "firebase/firestore";

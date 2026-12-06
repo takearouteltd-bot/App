@@ -3,7 +3,8 @@
 // fleet, their jobs and the payments the fleet recorded. Read only. The same
 // figures the fleet sees on its dashboard (functions/fleet.js settleFleetJob).
 import React, { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from '../../../components/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { getAuth } from 'firebase/auth';

@@ -8,7 +8,7 @@
 // fares and membership, and leave here themselves).
 // Server side: functions/fleet.js.
 import React, { useEffect, useState } from 'react';
-import { Text } from 'react-native';
+import { Text } from '../../../components/ui/Text';
 import { getAuth } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';

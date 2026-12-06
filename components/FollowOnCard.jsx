@@ -8,7 +8,8 @@
    there too: M&S, 18 Nov 2026, "follow on job comes in notifications,
    doesn't pop up"). */
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Text } from './ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { Alert } from './ui/alert';
 import { Button, COLORS, RADIUS, SPACE, TYPE } from './ui/kit';

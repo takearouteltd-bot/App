@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   SafeAreaView,
   TouchableOpacity,
@@ -10,6 +9,8 @@ import {
   StatusBar,
   Linking,
 } from 'react-native';
+import { Text } from '../../../components/ui/Text';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Alert } from '../../../components/ui/alert';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { Ionicons } from '@expo/vector-icons';
@@ -49,6 +50,8 @@ const ROUTE_REFRESH_MS = 25000;
 const RELEASE = { isOnRide: false, currentRideId: null, status: 'online' };
 
 export default function DriverRideToDropoffScreen() {
+  // No tab bar on a job (navigation/DriverTabs.js): keep clear of the phone's own bar.
+  const insets = useSafeAreaInsets();
   const route = useRoute();
   const navigation = useNavigation();
   const { rideId } = route.params;
@@ -552,7 +555,7 @@ export default function DriverRideToDropoffScreen() {
         />
       </View>
 
-      <Animated.View style={[styles.sheet, { transform: [{ translateY: slideAnim }] }]}>
+      <Animated.View style={[styles.sheet, { paddingBottom: SPACE[8] + insets.bottom, transform: [{ translateY: slideAnim }] }]}>
         <View style={styles.handle} />
 
         {/* The next job already accepted. A follow-on job on offer pops up

@@ -8,14 +8,13 @@ import {
   SafeAreaView,
   ScrollView,
   View,
-  Text,
-  TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
   StyleSheet,
 } from 'react-native';
+import { Text, TextInput } from '../../../components/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { collection, doc, onSnapshot, orderBy, query, limit } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';

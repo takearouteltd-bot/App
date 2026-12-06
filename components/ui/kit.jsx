@@ -26,17 +26,17 @@
 import React from 'react';
 import {
   View,
-  Text,
   TouchableOpacity,
   ActivityIndicator,
   StyleSheet,
-  TextInput,
   Platform,
   SafeAreaView,
   ScrollView,
   Image,
 } from 'react-native';
+import { Text, TextInput, FONT } from './Text';
 import { Ionicons } from '@expo/vector-icons';
+import { splitAddress } from '../../utils/format';
 import { useNavigation, useRoute } from '@react-navigation/native';
 
 /* ======================================================================
@@ -141,13 +141,16 @@ export const SHADOW = {
   }),
 };
 
-// Nine steps, tightening as they grow. Negative tracking on the large sizes is
-// what stops big numbers looking like a spreadsheet.
+// Set in Plus Jakarta Sans (components/ui/Text.jsx), every weight a real
+// face. Large sizes keep a little negative tracking (-0.02em, as on the
+// chosen mock-up, 6 Dec 2026); body sizes keep the font's own spacing. The
+// old tighter tracking on a faked system bold is what made text look
+// squashed on Android.
 export const TYPE = {
-  display: { fontSize: 40, fontWeight: '800', color: COLORS.midnight, letterSpacing: -1.4 },
-  title: { fontSize: 30, fontWeight: '800', color: COLORS.midnight, letterSpacing: -0.9 },
-  heading: { fontSize: 20, fontWeight: '800', color: COLORS.midnight, letterSpacing: -0.4 },
-  subhead: { fontSize: 16, fontWeight: '600', color: COLORS.ink, letterSpacing: -0.1 },
+  display: { fontSize: 40, fontWeight: '800', color: COLORS.midnight, letterSpacing: -0.8 },
+  title: { fontSize: 30, fontWeight: '800', color: COLORS.midnight, letterSpacing: -0.6 },
+  heading: { fontSize: 20, fontWeight: '800', color: COLORS.midnight, letterSpacing: -0.3 },
+  subhead: { fontSize: 16, fontWeight: '600', color: COLORS.ink },
   body: { fontSize: 15, lineHeight: 22, color: COLORS.ink },
   callout: { fontSize: 15, fontWeight: '600', color: COLORS.ink },
   small: { fontSize: 13, lineHeight: 18, color: COLORS.muted },
@@ -157,11 +160,12 @@ export const TYPE = {
     fontSize: 11,
     fontWeight: '700',
     color: COLORS.faint,
-    letterSpacing: 0.8,
+    letterSpacing: 0.9,
     textTransform: 'uppercase',
   },
-  // Tabular-ish figures for money and counts.
-  figure: { fontSize: 24, fontWeight: '800', color: COLORS.midnight, letterSpacing: -0.7 },
+  // Money and counts: figures all the same width so totals line up and
+  // a changing number does not jiggle.
+  figure: { fontSize: 24, fontWeight: '800', color: COLORS.midnight, letterSpacing: -0.4, fontVariant: ['tabular-nums'] },
 };
 
 /* ======================================================================
@@ -546,7 +550,7 @@ export function Button({ title, onPress, variant = 'primary', loading, disabled,
       ) : (
         <>
           {icon ? <Ionicons name={icon} size={18} color={v.fg} style={{ marginRight: SPACE[2] }} /> : null}
-          <Text style={[s.btnText, small && { fontSize: 14 }, { color: v.fg }]}>{title}</Text>
+          <Text style={[s.btnText, small && { fontSize: 14 }, { color: v.fg }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{title}</Text>
         </>
       )}
     </TouchableOpacity>
@@ -657,6 +661,19 @@ export function Field({ label, hint, error, style, left, right, ...inputProps })
    recognise from every travel app.
 ====================================================================== */
 
+function RouteStop({ label, address, fallback }) {
+  const { place, area } = splitAddress(address);
+  return (
+    <View style={{ flex: 1 }}>
+      <Text style={TYPE.label}>{label}</Text>
+      <Text style={[TYPE.callout, { marginTop: 2 }]} numberOfLines={2}>
+        {place || fallback}
+      </Text>
+      {area ? <Text style={[TYPE.small, { marginTop: 1 }]} numberOfLines={1}>{area}</Text> : null}
+    </View>
+  );
+}
+
 export function RouteLine({ pickup, dropoff, compact }) {
   return (
     <View style={{ gap: compact ? SPACE[2] : SPACE[3] }}>
@@ -665,23 +682,13 @@ export function RouteLine({ pickup, dropoff, compact }) {
           <View style={[s.routeDot, { backgroundColor: COLORS.lime }]} />
           <View style={s.routeStem} />
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={TYPE.label}>Pickup</Text>
-          <Text style={[TYPE.callout, { marginTop: 2 }]} numberOfLines={2}>
-            {pickup || 'Pickup location'}
-          </Text>
-        </View>
+        <RouteStop label="Pickup" address={pickup} fallback="Pickup location" />
       </View>
       <View style={s.routeRow}>
         <View style={s.routeGutter}>
           <View style={[s.routeSquare, { backgroundColor: COLORS.midnight }]} />
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={TYPE.label}>Dropoff</Text>
-          <Text style={[TYPE.callout, { marginTop: 2 }]} numberOfLines={2}>
-            {dropoff || 'Dropoff location'}
-          </Text>
-        </View>
+        <RouteStop label="Drop-off" address={dropoff} fallback="Drop-off location" />
       </View>
     </View>
   );
@@ -747,7 +754,7 @@ export const TAB_BAR_OPTIONS = {
   headerShown: false,
   tabBarActiveTintColor: COLORS.midnight,
   tabBarInactiveTintColor: COLORS.faint,
-  tabBarLabelStyle: { fontSize: 11, fontWeight: '700', marginTop: 2 },
+  tabBarLabelStyle: { fontSize: 11, fontFamily: FONT.bold, marginTop: 2 },
   // Five tabs share a narrow phone; large system text would push labels
   // like "Membership" out of their slot.
   tabBarAllowFontScaling: false,
@@ -904,7 +911,7 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingVertical: SPACE[3], gap: SPACE[3] },
   rowLine: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: COLORS.line },
   rowIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  rowTitle: { fontSize: 16, fontWeight: '600', color: COLORS.ink, letterSpacing: -0.2 },
+  rowTitle: { fontSize: 16, fontWeight: '600', color: COLORS.ink },
 
   avatarBadge: { position: 'absolute', right: -2, bottom: -2 },
 
@@ -936,7 +943,7 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: SPACE[5],
   },
-  btnText: { fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
+  btnText: { fontSize: 16, fontWeight: '800' },
 
   iconBtn: { alignItems: 'center', justifyContent: 'center' },
 

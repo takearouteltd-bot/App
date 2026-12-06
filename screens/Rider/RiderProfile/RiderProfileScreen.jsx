@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from "react";
-import { View, Text, StyleSheet, Image, RefreshControl } from "react-native";
+import { View, StyleSheet, Image, RefreshControl } from "react-native";
+import { Text } from "../../../components/ui/Text";
 import { Alert } from "../../../components/ui/alert";
 import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import appJson from "../../../app.json";

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   SafeAreaView,
   TouchableOpacity,
@@ -14,6 +13,8 @@ import {
   Modal,
   ScrollView,
 } from 'react-native';
+import { Text } from '../../../components/ui/Text';
+import { minutesText } from '../../../utils/format';
 import { Alert } from '../../../components/ui/alert';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import StaticMarker from '../../../components/StaticMarker';
@@ -1448,8 +1449,8 @@ export default function DriverHomeScreen() {
             activeOpacity={0.85}
             accessibilityRole="button"
           >
-            <Text style={[styles.goBtnText, isOnline && { color: COLORS.red }]}>
-              {isOnline ? 'Stop' : 'Go'}
+            <Text style={[styles.goBtnText, isOnline && { color: COLORS.red }]} numberOfLines={1}>
+              {isOnline ? 'Go offline' : 'Go online'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -1783,15 +1784,15 @@ export default function DriverHomeScreen() {
                 <Ionicons name="navigate-outline" size={16} color={COLORS.muted} />
                 <Text style={styles.factText}>
                   {pickupLeg?.id === currentRide.id
-                    ? `${Math.max(1, Math.ceil(pickupLeg.minutes))} min (${distanceText(pickupLeg.km)})`
-                    : `About ${pickupMinutes(currentRide.pickupDistanceKm)} min (${distanceText(currentRide.pickupDistanceKm)})`}{' '}
+                    ? `${minutesText(pickupLeg.minutes)} · ${distanceText(pickupLeg.km)}`
+                    : `About ${pickupMinutes(currentRide.pickupDistanceKm)} min · ${distanceText(currentRide.pickupDistanceKm)}`}{' '}
                   to pickup
                 </Text>
               </View>
               <View style={styles.fact}>
                 <Ionicons name="time-outline" size={16} color={COLORS.muted} />
                 <Text style={styles.factText}>
-                  {Math.ceil(currentRide.route?.durationMinutes || 0)} min ({distanceText(currentRide.route?.distanceKm || 0)}) trip
+                  {minutesText(currentRide.route?.durationMinutes)} · {distanceText(currentRide.route?.distanceKm || 0)} trip
                 </Text>
               </View>
             </View>
@@ -1980,14 +1981,14 @@ const styles = StyleSheet.create({
 
   // Go is the one solid lime button in the app: the moment a shift starts.
   goBtn: {
-    minWidth: 76, height: 44, borderRadius: RADIUS.pill,
+    minWidth: 76, height: 44, borderRadius: RADIUS.pill, paddingHorizontal: SPACE[4],
     alignItems: 'center', justifyContent: 'center',
     borderWidth: 1.5,
   },
   goBtnOn: { backgroundColor: COLORS.lime, borderColor: COLORS.lime },
   goBtnOff: { backgroundColor: COLORS.white, borderColor: COLORS.redSoft },
   goBtnRest: { backgroundColor: COLORS.white, borderColor: COLORS.faint, opacity: 0.6 },
-  goBtnText: { fontSize: 15, fontWeight: '800', color: COLORS.midnight, letterSpacing: -0.2 },
+  goBtnText: { fontSize: 15, fontWeight: '800', color: COLORS.midnight },
 
   docAlert: { marginTop: SPACE[2] },
 
@@ -2001,7 +2002,7 @@ const styles = StyleSheet.create({
   },
   earningsHead: { flexDirection: 'row', alignItems: 'center', gap: SPACE[2] },
   earningsLabel: { ...TYPE.label, color: COLORS.lime },
-  earningsValue: { fontSize: 32, fontWeight: '800', color: COLORS.white, letterSpacing: -1, marginTop: 2 },
+  earningsValue: { fontSize: 32, fontWeight: '800', color: COLORS.white, letterSpacing: -0.6, fontVariant: ['tabular-nums'], marginTop: 2 },
   earningsSub: { ...TYPE.small, color: COLORS.onDark, marginTop: 2 },
   walletBox: {
     alignItems: 'flex-end', paddingLeft: SPACE[4],

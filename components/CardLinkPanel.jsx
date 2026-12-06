@@ -5,7 +5,8 @@
 // this shows its QR code, then "Waiting for payment…" until the server has
 // seen it paid at Stripe. Also shows when the passenger paid in the app.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Text, View, StyleSheet } from 'react-native';
+import { ActivityIndicator, View, StyleSheet } from 'react-native';
+import { Text } from './ui/Text';
 import { Alert } from './ui/alert';
 import { Banner, Button, Card, COLORS, Field, SPACE, TYPE } from './ui/kit';
 import { money, useAppConfig } from '../utils/appConfig';

@@ -1,7 +1,8 @@
 // Passenger's end-of-trip screen: the amount paid, the journey, a rating for
 // the driver, the receipt and the way back home.
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Animated, Easing } from 'react-native';
+import { View, StyleSheet, Animated, Easing } from 'react-native';
+import { Text } from '../../components/ui/Text';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { doc, onSnapshot, getDoc } from 'firebase/firestore';
 import { db } from '../../config/firebase';
@@ -207,7 +208,7 @@ export default function RiderRideCompletedScreen() {
 const styles = StyleSheet.create({
   hero: { padding: SPACE[6], marginTop: SPACE[2], overflow: 'hidden' },
   heroLabel: { ...TYPE.label, color: COLORS.lime },
-  heroAmount: { ...TYPE.display, color: COLORS.white, fontSize: 48, letterSpacing: -1.6, marginTop: SPACE[2] },
+  heroAmount: { ...TYPE.display, color: COLORS.white, fontSize: 48, letterSpacing: -1, marginTop: SPACE[2] },
   heroSub: { ...TYPE.small, color: COLORS.onDark, marginTop: SPACE[2] },
   heroNote: { ...TYPE.caption, color: COLORS.amberSoft, marginTop: SPACE[3] },
   pendingBar: { height: 4, borderRadius: 2, backgroundColor: COLORS.lime, opacity: 0.8, marginTop: SPACE[5], width: '40%' },

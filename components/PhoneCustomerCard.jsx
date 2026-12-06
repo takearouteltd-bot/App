@@ -5,7 +5,8 @@
 // and puts them through (startMaskedCall), showing the customer the fleet's
 // line, so neither side sees the other's number.
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './ui/Text';
 import { COLORS, TYPE, SPACE, RADIUS, Avatar, Button } from './ui/kit';
 import { confirmMaskedCall } from '../utils/calling';
 

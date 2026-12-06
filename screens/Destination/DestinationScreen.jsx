@@ -4,12 +4,11 @@ import {
   StyleSheet,
   TouchableOpacity,
   SafeAreaView,
-  Text,
   FlatList,
   Keyboard,
-  TextInput,
   ActivityIndicator,
 } from 'react-native';
+import { Text, TextInput } from '../../components/ui/Text';
 import * as Location from 'expo-location';
 import { usePlaceSearch } from '../../utils/placeSearch';
 import { Ionicons } from '@expo/vector-icons';
@@ -373,7 +372,7 @@ const styles = StyleSheet.create({
   recents: { flex: 1, paddingHorizontal: SPACE[5], paddingTop: SPACE[6] },
   rowLine: { height: StyleSheet.hairlineWidth, backgroundColor: COLORS.line },
   recentRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE[3], paddingVertical: SPACE[3], minHeight: 56 },
-  recentText: { fontSize: 16, fontWeight: '600', color: COLORS.ink, letterSpacing: -0.2 },
+  recentText: { fontSize: 16, fontWeight: '600', color: COLORS.ink },
   recentSub: { ...TYPE.small, marginTop: 1 },
   reuse: { transform: [{ rotate: '45deg' }] },
 });

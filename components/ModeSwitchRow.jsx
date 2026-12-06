@@ -6,7 +6,8 @@
 // reports anything that stops it. On success App.js swaps the navigator, so
 // this component is unmounted rather than navigating anywhere itself.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Text } from './ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { Alert } from './ui/alert';
 import { useFocusEffect } from '@react-navigation/native';

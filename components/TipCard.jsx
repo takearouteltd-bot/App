@@ -3,7 +3,8 @@
    Charged to their saved card by the server (utils/tips.js). Once paid it
    shows the thank you; past the time allowed, or with tips off, nothing. */
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './ui/Text';
 import { Alert } from './ui/alert';
 import { Button, Card, Chip, Field, COLORS, SPACE, TYPE } from './ui/kit';
 import { currencySymbol, money, useAppConfig } from '../utils/appConfig';

@@ -1,7 +1,9 @@
 // Driver's end-of-trip screen: what they earned, the journey, a rating for
 // the passenger, and back to the road.
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, SafeAreaView, ScrollView, Animated, Easing } from 'react-native';
+import { View, StyleSheet, SafeAreaView, ScrollView, Animated, Easing } from 'react-native';
+import { Text } from '../../../components/ui/Text';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { doc, onSnapshot, getDoc, setDoc } from 'firebase/firestore';
@@ -17,6 +19,8 @@ import { paidByCardInstead } from '../../../utils/cardSwitch';
 import { extendedState, extraAmount } from '../../../utils/extendedTrip';
 
 export default function RideCompletedScreen() {
+  // No tab bar on a job (navigation/DriverTabs.js): keep clear of the phone's own bar.
+  const insets = useSafeAreaInsets();
   const route = useRoute();
   const navigation = useNavigation();
   // payByCard: the driver chose "Customer wants to pay by card" as they
@@ -124,7 +128,7 @@ export default function RideCompletedScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: SPACE[10] + insets.bottom }]} showsVerticalScrollIndicator={false}>
         <Animated.View style={{ opacity: fade, transform: [{ translateY: rise }] }}>
           <Card tone="dark" style={styles.hero}>
             <View style={styles.heroBadge}>

@@ -4,7 +4,7 @@
    the card would not cover the new price (functions/destinationChange.js).
    Draws nothing for an ordinary trip. */
 import React from 'react';
-import { Text } from 'react-native';
+import { Text } from '../ui/Text';
 import { money } from '../../utils/appConfig';
 import { acceptedChanges, extraMiles } from '../../utils/destinationChange';
 import { extendedState, extraAmount } from '../../utils/extendedTrip';

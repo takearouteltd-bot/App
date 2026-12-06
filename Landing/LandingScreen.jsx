@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet, Image } from 'react-native';
+import { View, StyleSheet, Image } from 'react-native';
+import { Text } from '../components/ui/Text';
 import { COLORS, TYPE, SPACE, RADIUS, Button, Screen } from '../components/ui/kit';
 import { openTerms, openPrivacy } from '../utils/legal';
 

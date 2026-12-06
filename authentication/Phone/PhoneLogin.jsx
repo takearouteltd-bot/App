@@ -1,13 +1,12 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   View,
-  Text,
   StyleSheet,
-  TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
+import { Text, TextInput } from "../../components/ui/Text";
 import { Alert } from "../../components/ui/alert";
 import nativeAuth from "@react-native-firebase/auth";
 import { setConfirmation } from "../../store/phoneAuthStore";

@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   SafeAreaView,
   TouchableOpacity,
   Animated,
   Easing,
 } from 'react-native';
+import { Text } from '../../components/ui/Text';
 import { Alert } from '../../components/ui/alert';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import RouteDirections from '../../components/RouteDirections';
@@ -678,7 +678,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.redSoft,
     marginTop: SPACE[5],
   },
-  cancelText: { fontSize: 16, fontWeight: '800', color: COLORS.red, letterSpacing: -0.2 },
+  cancelText: { fontSize: 16, fontWeight: '800', color: COLORS.red },
 
   accepted: { paddingBottom: SPACE[2] },
   foundRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE[3] },

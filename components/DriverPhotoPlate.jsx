@@ -2,7 +2,8 @@
    passenger can check the car that pulls up is the right one. Used wherever
    a passenger sees their driver (RideTrackingScreen, RideInProgressScreen). */
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './ui/Text';
 import { Avatar, COLORS } from './ui/kit';
 
 export function plateOf(driver) {

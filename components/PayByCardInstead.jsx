@@ -5,7 +5,8 @@
 // fare when the trip ends. Nothing counts until the server has seen the
 // payment at Stripe.
 import React, { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from './ui/Text';
 import { useStripe } from '@stripe/stripe-react-native';
 import { Alert } from './ui/alert';
 import { Banner, Button, Card, COLORS, SPACE, TYPE } from './ui/kit';

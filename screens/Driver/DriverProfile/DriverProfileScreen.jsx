@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { View, Text, StyleSheet, ActivityIndicator, RefreshControl } from "react-native";
+import { View, StyleSheet, ActivityIndicator, RefreshControl } from "react-native";
+import { Text } from "../../../components/ui/Text";
 import { Alert } from "../../../components/ui/alert";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";

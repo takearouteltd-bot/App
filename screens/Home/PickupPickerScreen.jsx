@@ -1,14 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   SafeAreaView,
   ActivityIndicator,
   Keyboard,
-  TextInput,
   TouchableOpacity,
 } from 'react-native';
+import { Text, TextInput } from '../../components/ui/Text';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import { usePlaceSearch } from '../../utils/placeSearch';
 import * as Location from 'expo-location';

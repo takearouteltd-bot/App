@@ -1,7 +1,8 @@
 // My reports: every issue this person has reported, with the status set by
 // TakeARoute support (received, investigating, closed) and any replies.
 import React, { useEffect, useState } from 'react';
-import { SafeAreaView, FlatList, View, Text, StyleSheet } from 'react-native';
+import { SafeAreaView, FlatList, View, StyleSheet } from 'react-native';
+import { Text } from '../../components/ui/Text';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db } from '../../config/firebase';
 import {

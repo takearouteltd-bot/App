@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { getFocusedRouteNameFromRoute } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 
 import DriverHomeScreen from "../screens/Driver/Home/DriverHomeScreen";
@@ -18,6 +19,9 @@ import { DriverLocationPublisher } from '../utils/driverLocation';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { useAppConfig } from '../utils/appConfig';
+
+// Driver screens for a job in progress (navigation/DriverStack.js).
+const JOB_SCREENS = new Set(['DriverRideInProgress', 'RideToDropoff', 'RideCompleted']);
 import { membershipSwitchedOff } from '../utils/membership';
 
 const Tab = createBottomTabNavigator();
@@ -53,11 +57,15 @@ export default function DriverTabs() {
         <Tab.Screen
           name="Home"
           component={DriverStack}
-          options={{
+          options={({ route }) => ({
             tabBarIcon: ({ color, focused }) => (
               <TabIcon name="car-outline" focused={focused} color={color} />
             ),
-          }}
+            // On a job the whole screen is the job: no tab bar under it.
+            tabBarStyle: JOB_SCREENS.has(getFocusedRouteNameFromRoute(route))
+              ? { display: 'none' }
+              : TAB_BAR_OPTIONS.tabBarStyle,
+          })}
         />
   
         <Tab.Screen

@@ -5,14 +5,13 @@ import {
   SafeAreaView,
   ScrollView,
   View,
-  Text,
-  TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
   StyleSheet,
 } from 'react-native';
+import { Text, TextInput } from '../../components/ui/Text';
 import { Alert } from '../../components/ui/alert';
 import { Ionicons } from '@expo/vector-icons';
 import {

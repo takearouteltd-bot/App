@@ -2,7 +2,8 @@
    the app, and the error is logged (utils/errorLog.js). "Back to start"
    rebuilds the navigation from the top. */
 import React from 'react';
-import { SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView, StyleSheet, View } from 'react-native';
+import { Text } from './ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { Button, COLORS, SPACE, TYPE } from './ui/kit';
 import { logAppError } from '../utils/errorLog';
