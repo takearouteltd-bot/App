@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from '../../../components/ui/Text';
+import { driverFeeOn } from '../../../utils/fares';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import MapView, { Marker, Polyline } from 'react-native-maps';
@@ -215,6 +216,20 @@ export default function DriverTripDetailsScreen() {
               {currency}{fareTotal.toFixed(2)}
             </Text>
           </View>
+          {/* TakeARoute's fee for the job, and what the driver keeps (M&S,
+              6 Dec 2026: "so driver can see every job fee charged"). */}
+          {driverFeeOn(trip) > 0 ? (
+            <>
+              <View style={styles.paymentRow}>
+                <Text style={[TYPE.body, { color: COLORS.inkSoft }]}>Platform fee</Text>
+                <Text style={TYPE.callout}>-{currency}{driverFeeOn(trip).toFixed(2)}</Text>
+              </View>
+              <View style={styles.totalRow}>
+                <Text style={styles.totalLabel}>You get</Text>
+                <Text style={styles.totalLabel}>{currency}{Math.max(0, fareTotal - driverFeeOn(trip)).toFixed(2)}</Text>
+              </View>
+            </>
+          ) : null}
           {/* Paid on its own after the trip; all of it is the driver's. */}
           {trip.tip?.status === 'paid' ? (
             <View style={styles.paymentRow}>
