@@ -107,3 +107,12 @@ export function priceTrip(fares, rideType, distanceKm, durationMinutes, surge = 
     beforeVat,
   };
 }
+
+// TakeARoute's platform fee taken from the driver for this job
+// (functions/platformFee.js writes ride.platformFee once the job is done).
+// 0 when there is none, or when it went to the driver's fleet instead.
+export function driverFeeOn(ride) {
+  const f = ride?.platformFee;
+  if (!f || f.chargedTo !== 'driver_wallet') return 0;
+  return Math.max(0, Number(f.amount) || 0);
+}

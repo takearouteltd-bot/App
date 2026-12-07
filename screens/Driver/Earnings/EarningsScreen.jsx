@@ -153,7 +153,7 @@ export default function EarningsScreen() {
           if (selectedFilter === 'Payouts') return t.type === 'payout_request' || t.type === 'payout';
           if (selectedFilter === 'Subscription') return isSubscription(t);
           if (selectedFilter === 'Penalties') return isPenalty(t);
-          if (selectedFilter === 'Fees') return isFee(t);
+          if (selectedFilter === 'Platform fees') return isFee(t);
           return true;
         });
 
@@ -204,7 +204,7 @@ export default function EarningsScreen() {
     if (item.type === 'promo_top_up') title = 'Promo paid by TakeARoute';
     if (item.type === 'platform_fee') {
       icon = 'receipt-outline';
-      title = 'TakeARoute fee';
+      title = 'Platform fee';
     }
     if (item.type === 'platform_fee_payment') {
       icon = 'card-outline';
@@ -383,7 +383,7 @@ export default function EarningsScreen() {
 
       <Section title="Activity">
         <View style={styles.filters}>
-          {['All', 'Trips', 'Tips', 'Payouts', 'Subscription', 'Penalties', 'Fees'].map((f) => (
+          {['All', 'Trips', 'Tips', 'Payouts', 'Subscription', 'Penalties', 'Platform fees'].map((f) => (
             <Chip
               key={f}
               label={f}

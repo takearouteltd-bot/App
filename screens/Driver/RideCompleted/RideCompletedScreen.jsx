@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, SafeAreaView, ScrollView, Animated, Easing } from 'react-native';
 import { Text } from '../../../components/ui/Text';
+import { driverFeeOn } from '../../../utils/fares';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRoute, useNavigation } from '@react-navigation/native';
@@ -226,6 +227,19 @@ export default function RideCompletedScreen() {
               <Text style={styles.totalLabel}>{fare.vat > 0 ? 'Fare (incl. VAT)' : 'Fare'}</Text>
               <Text style={styles.totalLabel}>{amountText}</Text>
             </View>
+            {/* Written a moment after the job is done (platformFee.js). */}
+            {driverFeeOn(ride) > 0 && !pricingEarlyEnd ? (
+              <>
+                <View style={styles.lineRow}>
+                  <Text style={[TYPE.body, { color: COLORS.inkSoft }]}>Platform fee</Text>
+                  <Text style={TYPE.callout}>-{money(driverFeeOn(ride), currency)}</Text>
+                </View>
+                <View style={[styles.lineRow, styles.totalRow]}>
+                  <Text style={styles.totalLabel}>You get</Text>
+                  <Text style={styles.totalLabel}>{money(Math.max(0, earned - driverFeeOn(ride)), currency)}</Text>
+                </View>
+              </>
+            ) : null}
           </Card>
         ) : null}
 

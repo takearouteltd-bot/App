@@ -214,7 +214,8 @@ module.exports = ({functions, db, stripe, STRIPE_SECRETS, sendPush,
             rideId,
             driverId,
             status: "cleared",
-            description: "TakeARoute fee for job " + rideId,
+            // Older apps show this as the row's title.
+            description: "Platform fee",
             createdAt: FieldValue.serverTimestamp(),
           });
           const record = {
