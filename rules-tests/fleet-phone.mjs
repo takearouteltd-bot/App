@@ -65,7 +65,9 @@ const fake = http.createServer((req, res) => {
     if (/IncomingPhoneNumbers\/PN\d\.json$/.test(p)) return json({ sid: 'PN1' });
     if (p.endsWith('/AvailablePhoneNumbers/GB/Local.json')) return json({ available_phone_numbers: [{ phone_number: '+441527000111', friendly_name: '01527 000111', locality: 'Redditch' }] });
     if (p.endsWith('/RegulatoryCompliance/Bundles')) return json({ results: [{ sid: 'BU1' }] });
-    if (p.endsWith('/Addresses.json')) return json({ addresses: [{ sid: 'AD1' }] });
+    if (p.endsWith('/Bundles/BU1/ItemAssignments')) return json({ results: [{ object_sid: 'IT1' }, { object_sid: 'RD1' }] });
+    if (p.endsWith('/SupportingDocuments/RD1')) return json({ attributes: { address_sids: ['AD1'] } });
+    if (p.endsWith('/Addresses.json')) return json({ addresses: [{ sid: 'AD9' }] }); // an old address: never used
     if (p.endsWith('/Calls.json')) return json({ sid: 'CAtest' });
     if (/\/Calls\/CQ\w+\.json$/.test(p)) return json({ sid: p.match(/CQ\w+/)[0] });
     json({ message: 'unexpected ' + p }, 404);
@@ -270,6 +272,7 @@ assert.equal(found.numbers[0].number, '+441527000111');
 assert.equal(seen.filter((x) => x.path.endsWith('/AvailablePhoneNumbers/GB/Local.json')).pop().query.Contains, '+441527*');
 await A.call('adminFleetPhoneBuy', { fleetId: f2.fleetId, number: '+441527000111' });
 const buy = seen.filter((x) => x.path.endsWith('/IncomingPhoneNumbers.json') && x.method === 'POST').pop();
+assert.equal(seen.filter((x) => x.path.endsWith('/RegulatoryCompliance/Bundles')).pop().query.EndUserType, 'business');
 assert.equal(buy.form.BundleSid, 'BU1'); assert.equal(buy.form.AddressSid, 'AD1'); assert.equal(buy.form.VoiceUrl, VOICE + '?step=incoming');
 let f2doc = await adminGet(`fleets/${f2.fleetId}`);
 assert.equal(f2doc.phoneLine.number, '+441527000111'); assert.equal(f2doc.phoneLine.shared, false);

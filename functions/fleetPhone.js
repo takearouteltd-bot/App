@@ -960,6 +960,37 @@ module.exports = (deps) => {
         }))};
       });
 
+  /**
+   * TakeARoute's approved UK local-business registration and the address
+   * it was approved with. Twilio refuses a number bought with any other
+   * address, and the account holds several (old ones included), so the
+   * address comes from the registration's own business-address document,
+   * never from the address list.
+   * @param {Object} tw Twilio settings.
+   * @return {Promise<{bundle: Object, address: Object}>} Bundle and address.
+   */
+  async function ukRegistration(tw) {
+    const regs = `${NUMBERS_API}/v2/RegulatoryCompliance`;
+    const bundles = await twilioApi(tw, "GET", `${regs}/Bundles`,
+        {Status: "twilio-approved", IsoCountry: "GB", NumberType: "local",
+          EndUserType: "business", PageSize: "5"});
+    const bundle = (bundles.results || [])[0];
+    const missing = () => new HttpsError("failed-precondition",
+        "TakeARoute's UK number registration was not found in Twilio.");
+    if (!bundle) throw missing();
+    const items = await twilioApi(tw, "GET",
+        `${regs}/Bundles/${bundle.sid}/ItemAssignments`, {PageSize: "20"});
+    const docs = (items.results || []).map((i) => i.object_sid)
+        .filter((sid) => /^RD/.test(sid || ""));
+    for (const sid of docs) {
+      const doc = await twilioApi(tw, "GET",
+          `${regs}/SupportingDocuments/${sid}`);
+      const ids = (doc.attributes && doc.attributes.address_sids) || [];
+      if (ids[0]) return {bundle, address: {sid: ids[0]}};
+    }
+    throw missing();
+  }
+
   /* Buys a number for a fleet with TakeARoute's approved UK registration
      and points it at the office phone. */
   out.adminFleetPhoneBuy = functions.runWith({secrets: TWILIO_SECRETS})
@@ -976,18 +1007,7 @@ module.exports = (deps) => {
               "This fleet already has a line. Release it first.");
         }
         const tw = twilioConfig();
-        const bundles = await twilioApi(tw, "GET",
-            `${NUMBERS_API}/v2/RegulatoryCompliance/Bundles`,
-            {Status: "twilio-approved", IsoCountry: "GB", NumberType: "local",
-              PageSize: "5"});
-        const bundle = (bundles.results || [])[0];
-        const addresses = await twilioApi(tw, "GET", "/Addresses.json",
-            {IsoCountry: "GB", PageSize: "5"});
-        const address = (addresses.addresses || [])[0];
-        if (!bundle || !address) {
-          throw new HttpsError("failed-precondition",
-              "TakeARoute's UK number registration was not found in Twilio.");
-        }
+        const {bundle, address} = await ukRegistration(tw);
         const bought = await twilioApi(tw, "POST",
             "/IncomingPhoneNumbers.json", {
               PhoneNumber: number, BundleSid: bundle.sid,
