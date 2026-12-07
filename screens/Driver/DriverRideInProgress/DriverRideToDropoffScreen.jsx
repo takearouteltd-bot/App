@@ -7,7 +7,6 @@ import {
   Animated,
   Dimensions,
   StatusBar,
-  Linking,
 } from 'react-native';
 import { Text } from '../../../components/ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,7 +20,8 @@ import { useDriverPosition, retryJobSharing } from '../../../utils/driverLocatio
 
 import { currencySymbol, getAppConfig, money, waitingCharge } from '../../../utils/appConfig';
 import { fareSoFar } from '../../../utils/fareSoFar';
-import { navigationUrl, remainingStops, stopsOf } from '../../../utils/stops';
+import { openNavigation, remainingStops, stopsOf } from '../../../utils/stops';
+import { clearArrival, watchArrival } from '../../../utils/arrivalAlert';
 import { fetchRoute as fetchDrivingRoute, durationText, distanceText } from '../../../utils/routes';
 import SafetyButton from '../../../components/SafetyButton';
 import PhoneCustomerCard from '../../../components/PhoneCustomerCard';
@@ -434,10 +434,23 @@ export default function DriverRideToDropoffScreen() {
   const handleNavigate = () => {
     const point = ride?.dropoffLocation;
     if (!point?.latitude) return;
-    Linking.openURL(navigationUrl(point, remainingStops(ride))).catch(() =>
+    openNavigation(point, remainingStops(ride)).catch(() =>
       Alert.alert('Could not open maps', 'No maps app is available.')
     );
   };
+
+  // "You've arrived at the destination" over Google Maps (utils/
+  // arrivalAlert.js), while the trip is under way and this screen is open.
+  const tripStatus = ride?.status;
+  useEffect(() => {
+    if (!rideId) return;
+    if (tripStatus === 'ongoing' && Number.isFinite(dropLat) && Number.isFinite(dropLng)) {
+      watchArrival(rideId, 'dropoff', { latitude: dropLat, longitude: dropLng });
+    } else {
+      clearArrival(rideId, 'dropoff');
+    }
+  }, [rideId, tripStatus, dropLat, dropLng]);
+  useEffect(() => () => clearArrival(rideId, 'dropoff'), [rideId]);
 
   /* Stops: the driver ticks each one off as they reach it. */
   const [markingStop, setMarkingStop] = useState(false);

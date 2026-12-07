@@ -7,7 +7,6 @@ import {
   Animated,
   Dimensions,
   StatusBar,
-  Linking,
   ScrollView,
 } from 'react-native';
 import { Text } from '../../../components/ui/Text';
@@ -20,6 +19,8 @@ import { useRoute, useNavigation } from '@react-navigation/native';
 import { doc, onSnapshot, updateDoc, serverTimestamp, arrayUnion } from 'firebase/firestore';
 import { auth, db } from '../../../config/firebase';
 import { useDriverPosition, retryJobSharing } from '../../../utils/driverLocation';
+import { clearArrival, watchArrival } from '../../../utils/arrivalAlert';
+import { openNavigation } from '../../../utils/stops';
 
 import { currencySymbol, money } from '../../../utils/appConfig';
 import { driverCancelPenalty, noShowFeeFor, noShowFromMs, noShowWaitMs } from '../../../utils/cancellation';
@@ -401,10 +402,23 @@ export default function DriverRideInProgressScreen() {
       Alert.alert('No pickup location', 'This job has no pickup coordinates.');
       return;
     }
-    Linking.openURL(
-      `https://www.google.com/maps/dir/?api=1&destination=${point.latitude},${point.longitude}&travelmode=driving`
-    ).catch(() => Alert.alert('Could not open maps', 'No maps app is available.'));
+    openNavigation(point).catch(() => Alert.alert('Could not open maps', 'No maps app is available.'));
   }, [ride]);
+
+  // "You've arrived at the pickup" over Google Maps (utils/arrivalAlert.js),
+  // until the driver presses I've arrived or leaves this screen.
+  const pickupLat = ride?.pickupLocation?.latitude;
+  const pickupLng = ride?.pickupLocation?.longitude;
+  const rideStatus = ride?.status;
+  useEffect(() => {
+    if (!rideId) return;
+    if (rideStatus && rideStatus !== 'arrived' && Number.isFinite(pickupLat) && Number.isFinite(pickupLng)) {
+      watchArrival(rideId, 'pickup', { latitude: pickupLat, longitude: pickupLng });
+    } else {
+      clearArrival(rideId, 'pickup');
+    }
+  }, [rideId, rideStatus, pickupLat, pickupLng]);
+  useEffect(() => () => clearArrival(rideId, 'pickup'), [rideId]);
 
   if (!ride || !driverLocation) {
     return (

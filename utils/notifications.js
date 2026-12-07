@@ -73,7 +73,7 @@ let channelsReady = false;
 
 const JOB_VIBRATION = [0, 800, 400, 800, 400, 800, 400, 800];
 
-async function ensureChannels() {
+export async function ensureChannels() {
   if (Platform.OS !== 'android' || channelsReady) return;
   await Notifications.deleteNotificationChannelAsync('job-alerts').catch(() => {});
   await Notifications.setNotificationChannelAsync('job-ring', {
