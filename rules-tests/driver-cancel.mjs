@@ -329,6 +329,17 @@ await noShow(id);
 await until(() => stripeCalls.find((c) => c.id === 'pi_ns6'), 'capture');
 assert.equal(stripeCalls.find((c) => c.id === 'pi_ns6').amount, 900);
 
+step('the admin\'s distance setting is used: 30 km allows the far arrival');
+await setCancellation({ arrivedFee: 9, noShowWaitMinutes: 0, arriveRadiusM: 30000 });
+await adminSet(`drivers/${driverId}`, { location: FAR, lastUpdated: new Date() }, true);
+id = await book({});
+await settledBooking(id);
+await toArrived(id, 'pi_ns7');
+check = await until(async () => (await adminGet(`rides/${id}`))?.arrivalCheck, 'arrival check');
+assert.equal(val(check).ok, true); assert.equal(val(check).limitM, 30000);
+await setCancellation({ arriveRadiusM: 300 });
+await adminSet(`drivers/${driverId}`, { location: AT_PICKUP, lastUpdated: new Date() }, true);
+
 step('a passenger cannot book with the arrival check already filled in');
 await assert.rejects(addDoc(collection(R.db, 'rides'), {
   riderId: rider, driverId: null, status: 'searching', rideType: 'RouteMini', pickupLocation: PICKUP, dropoffLocation: DROP,
