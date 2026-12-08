@@ -863,6 +863,9 @@ service cloud.firestore {
         !request.resource.data.keys().hasAny(["destinationChange", "destinationChanges",
           "originalDropoffLocation", "fareBasis", "bookedBasis", "extraHolds", "cashExtraDue",
           "holdRaise", "reachedDropoffAt", "reachedDropoffPoint", "extendedTrip"]) &&
+        /* Whether the driver was really at the pickup is the server's
+           (functions/arrivalCheck.js). */
+        !("arrivalCheck" in request.resource.data) &&
         /* Paying by card instead of cash is the server's to record
            (functions/cardSwitch.js), as is cash already taken. */
         !request.resource.data.keys().hasAny(["paymentSwitch", "cardLinkTexts", "cashCollected"]) &&

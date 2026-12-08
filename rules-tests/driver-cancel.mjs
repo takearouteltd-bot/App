@@ -244,7 +244,8 @@ await adminSet(`drivers/${payoutDriver}`, { approved: true, accountDetails: { so
 await assert.rejects(P.call('requestDriverPayout', { amount: 10 }), /Insufficient balance/);
 
 /* ------------------------------ no-show fee ------------------------------ */
-await seedDriver(NEAR, { fleetId: null });
+const AT_PICKUP = { latitude: 52.3075, longitude: -1.9492 }; // about 70 m
+await seedDriver(AT_PICKUP, { fleetId: null });
 const settledBooking = (id) => until(async () => {
   const r = await adminGet(`rides/${id}`);
   return r && val(r.pricing) === 'checked' ? r : null;
@@ -304,6 +305,36 @@ await toArrived(id, 'pi_ns4');
 await noShow(id);
 await until(() => stripeCalls.find((c) => c.id === 'pi_ns4'), 'release');
 assert.equal(stripeCalls.find((c) => c.id === 'pi_ns4').op, 'cancel');
+
+step('arrived far from the pickup (server check): no no-show fee, the check is on the ride');
+await setCancellation({ arrivedFee: 9, noShowWaitMinutes: 0 });
+id = await book({});
+await settledBooking(id);
+await adminSet(`drivers/${driverId}`, { location: FAR, lastUpdated: new Date() }, true);
+await toArrived(id, 'pi_ns5');
+let check = await until(async () => (await adminGet(`rides/${id}`))?.arrivalCheck, 'arrival check');
+assert.equal(val(check).ok, false); assert.ok(val(check).distanceM > 20000);
+await noShow(id);
+await until(() => stripeCalls.find((c) => c.id === 'pi_ns5'), 'release');
+assert.deepEqual(stripeCalls.filter((c) => c.id === 'pi_ns5'), [{ id: 'pi_ns5', op: 'cancel', amount: null }]);
+
+step('arrived at the pickup: the check passes and the fee is charged');
+await adminSet(`drivers/${driverId}`, { location: AT_PICKUP, lastUpdated: new Date() }, true);
+id = await book({});
+await settledBooking(id);
+await toArrived(id, 'pi_ns6');
+check = await until(async () => (await adminGet(`rides/${id}`))?.arrivalCheck, 'arrival check');
+assert.equal(val(check).ok, true);
+await noShow(id);
+await until(() => stripeCalls.find((c) => c.id === 'pi_ns6'), 'capture');
+assert.equal(stripeCalls.find((c) => c.id === 'pi_ns6').amount, 900);
+
+step('a passenger cannot book with the arrival check already filled in');
+await assert.rejects(addDoc(collection(R.db, 'rides'), {
+  riderId: rider, driverId: null, status: 'searching', rideType: 'RouteMini', pickupLocation: PICKUP, dropoffLocation: DROP,
+  fare: { total: 7.74, discount: 0, promoCode: null, vatPercent: 20 }, cityId: null, paymentMethod: 'card',
+  arrivalCheck: { ok: true },
+}));
 
 step('cash and phone jobs are not charged');
 await setCancellation({ arrivedFee: 9, noShowWaitMinutes: 0 });

@@ -261,7 +261,10 @@ export default function DriverRideInProgressScreen() {
     const shown = distanceText(awayM / 1000);
     Alert.alert(
       "You're not at the pickup yet",
-      `You're ${shown} from the pickup. Mark as arrived anyway?`,
+      // The server checks too (functions/arrivalCheck.js): further than
+      // about 300 m, waiting time and no-show fees are not charged.
+      `You're ${shown} from the pickup. Mark as arrived anyway?` +
+        (awayM > 300 ? ' Waiting time and no-show fees will not be charged on this job.' : ''),
       [
         { text: 'Keep driving', style: 'cancel' },
         { text: 'Mark as arrived', style: 'destructive', onPress: () => markArrived(awayM) },
