@@ -183,6 +183,10 @@ module.exports = (deps) => {
   // A driver's lowest fare (drivers.minJobFare; index.js).
   const belowMinFare = deps.belowMinFare || (() => false);
   const paymentAlerts = require("./paymentAlerts")({functions, db});
+  // The customer's number lives in rideContacts, not on the ride
+  // (customerContact.js).
+  const contactsLib = require("./customerContact")({functions, db});
+  const {rideCustomer} = require("./customerContact");
   const {HttpsError} = functions.https;
   // From the modular entry point: the functions emulator's stand-in for
   // admin.firestore does not carry FieldValue or Timestamp.
@@ -2138,7 +2142,9 @@ module.exports = (deps) => {
      a passenger and a driver, so both go. Removed: the sign-in, the
      passenger and driver records and what is under them (cards, saved
      places, documents), push tokens, location, wallet (only when empty),
-     photos and uploaded documents, bank details on past payout records.
+     photos and uploaded documents, bank details on past payout records,
+     account-detail change requests, the mobile of anyone they booked a
+     ride for, and the email on their support reports (forgetLeftovers).
      Kept, as the business's books need them: rides, payments, payout
      amounts, and a fleet's own records (statements, contact cards). A
      fleet's invite to the number stays, so the person can sign up again
@@ -2307,6 +2313,33 @@ module.exports = (deps) => {
   }
 
   /**
+   * Personal details a deleted account leaves outside its own records:
+   * account-detail change requests (bank details, address), the mobile of
+   * someone they booked a ride for (rides/{id}/contact/passenger), and the
+   * email on their support reports. The reports themselves stay, as
+   * safety and dispute records, marked as from a deleted account; so do
+   * rides, chats on them and cancellation records (the books).
+   * @param {string} uid Account being deleted.
+   * @param {string} tag Name for the logs.
+   * @return {Promise<void>}
+   */
+  async function forgetLeftovers(uid, tag) {
+    const step = (what, p) => p.catch((e) =>
+      console.error(tag, what, uid, e.message));
+    await step("changeRequests", db.collection("changeRequests")
+        .where("driverId", "==", uid).get()
+        .then((s) => Promise.all(s.docs.map((d) => d.ref.delete()))));
+    await step("ride contacts", db.collection("rides")
+        .where("riderId", "==", uid).select().get()
+        .then((s) => Promise.all(s.docs.map((d) =>
+          d.ref.collection("contact").doc("passenger").delete()))));
+    await step("reports", db.collection("reports")
+        .where("reporterId", "==", uid).get()
+        .then((s) => Promise.all(s.docs.map((d) =>
+          d.ref.update({reporterEmail: "", reporterDeleted: true})))));
+  }
+
+  /**
    * Removes the account once deleteBlockers has let it through: see the
    * notes at the top of this section for what goes and what is kept.
    * Shared by the person's own delete and an admin's.
@@ -2356,6 +2389,7 @@ module.exports = (deps) => {
       db.collection("riderPublic").doc(uid)]) {
       await db.recursiveDelete(ref);
     }
+    await forgetLeftovers(uid, tag);
     // Membership payments outlive the account (membershipPayments, see
     // index.js): copy any the wallet holds that are not recorded yet
     // (paid before records were kept), then mark them all as from a
@@ -2945,10 +2979,10 @@ module.exports = (deps) => {
    * @return {Promise<Array>} Panel rows.
    */
   async function liveJobsForNumber(me, phone) {
-    const snap = await db.collection("rides")
-        .where("customer.phone", "==", phone)
-        .where("status", "in", LIVE_JOBS).limit(20).get();
-    if (snap.empty) return [];
+    const found = (await contactsLib.ridesForNumber(phone,
+        {newest: true, limit: 40}))
+        .filter((r) => LIVE_JOBS.includes(r.data.status)).slice(0, 20);
+    if (!found.length) return [];
     const desk = isNationalDesk(me.fleet);
     let desks = new Set();
     if (!desk) {
@@ -2956,11 +2990,9 @@ module.exports = (deps) => {
           .where("nationalDesk", "==", true).get();
       desks = new Set(d.docs.map((f) => f.id));
     }
-    const seen = snap.docs.filter((doc) => {
-      const r = doc.data();
-      return r.fleetId === me.fleetId || desk || desks.has(r.fleetId);
-    });
-    return Promise.all(seen.map((doc) => liveJobRow(doc.id, doc.data(), me)));
+    const seen = found.filter(({data: r}) =>
+      r.fleetId === me.fleetId || desk || desks.has(r.fleetId));
+    return Promise.all(seen.map(({id, data}) => liveJobRow(id, data, me)));
   }
 
   /* The booking form and the ringing phone ask this for a number: is the
@@ -3176,19 +3208,20 @@ module.exports = (deps) => {
     const me = await assertFleetManager(context, false);
     const phone = toE164(data && data.phone) || "";
     if (!phone) return {rides: [], capped: false};
-    const byNumber = (q) => q.where("customer.phone", "==", phone)
-        .limit(HISTORY_ELSEWHERE).get();
+    const byNumber = (fleetId) => contactsLib.ridesForNumber(phone,
+        {fleetId, limit: HISTORY_ELSEWHERE})
+        .then((list) => ({docs: list.map(({id, data}) => ({id,
+          data: () => data}))}));
     let snaps;
     if (isNationalDesk(me.fleet)) {
-      snaps = [await byNumber(db.collection("rides"))];
+      snaps = [await byNumber(null)];
     } else {
       const desks = await db.collection("fleets")
           .where("nationalDesk", "==", true).get();
       snaps = await Promise.all(desks.docs
           .filter((f) => f.id !== me.fleetId &&
             f.data().status !== "suspended").slice(0, 3)
-          .map((f) => byNumber(db.collection("rides")
-              .where("fleetId", "==", f.id))));
+          .map((f) => byNumber(f.id)));
     }
     const num = (v) => typeof v === "number" ? v : null;
     const place = (p) => p ? {address: p.address || "",
@@ -3367,6 +3400,14 @@ module.exports = (deps) => {
     const rideRef = db.collection("rides").doc();
     const ts = FieldValue.serverTimestamp();
     const national = isNationalDesk(me.fleet);
+    // The number first, so it is there for every trigger on the new ride;
+    // the ride itself only has its last three digits.
+    if (phone) {
+      const contactWrite = db.batch();
+      contactsLib.writeContact(contactWrite, rideRef, {fleetId: me.fleetId},
+          phone, null);
+      await contactWrite.commit();
+    }
     await rideRef.set(Object.assign({
       source: "phone",
       fleetId: me.fleetId,
@@ -3375,8 +3416,8 @@ module.exports = (deps) => {
       fleetName: national ? NATIONAL_DESK_NAME : me.fleet.name,
       riderId: null,
       driverId: null,
-      customer: {name: name || (appRider ? appRider.name : ""), phone,
-        riderId: appRider ? appRider.uid : null},
+      customer: rideCustomer({name: name || (appRider ? appRider.name : ""),
+        phone, riderId: appRider ? appRider.uid : null}, 0),
       // How the money is taken is on the job (collectBy, account); the
       // driver app shows it as a banner. The notes are the office's own.
       notes: String(notes || "").trim(),
@@ -3775,10 +3816,19 @@ module.exports = (deps) => {
 
     const update = {};
     // Customer.
+    // The number is in rideContacts (customerContact.js); a new one is
+    // saved with the edit, and the old kept as prevPhone.
+    let newPhone = null;
+    let oldPhone = null;
     if (d.customer) {
-      const phone = toE164(d.customer.phone) || ride.customer.phone;
-      update.customer = Object.assign({}, ride.customer, {
-        name: text(d.customer.name, 80), phone});
+      oldPhone = await contactsLib.customerPhone(rideRef.id, ride);
+      const typed = toE164(d.customer.phone);
+      const phone = typed || oldPhone;
+      const changed = Boolean(typed && typed !== oldPhone);
+      if (changed) newPhone = typed;
+      const rev = ((ride.customer || {}).phoneRev || 0) + (changed ? 1 : 0);
+      update.customer = rideCustomer(Object.assign({}, ride.customer, {
+        name: text(d.customer.name, 80), phone}), rev);
     }
     // Where and what.
     const pickup = d.pickup ? point(d.pickup) : ride.pickupLocation;
@@ -3908,6 +3958,9 @@ module.exports = (deps) => {
           nowRide.driverId) {
         throw new HttpsError("failed-precondition",
             "A driver accepted this job while you were editing it.");
+      }
+      if (newPhone) {
+        contactsLib.writeContact(tx, rideRef, nowRide, newPhone, oldPhone);
       }
       tx.update(rideRef, update);
     });
@@ -4989,8 +5042,18 @@ module.exports = (deps) => {
         }
         const rideId = context.params.rideId;
         const before = change.before.data();
-        const was = journeyPriced(before) ? before : null;
-        const now = journeyPriced(after) ? after : null;
+        let was = journeyPriced(before) ? before : null;
+        let now = journeyPriced(after) ? after : null;
+        if (!was && !now) return null;
+        // The card is keyed by the full number, which is in rideContacts
+        // (customerContact.js); older rides still have it on the ride.
+        const phones = await contactsLib.phonesForChange(rideId, before,
+            after);
+        const withPhone = (r, phone) => r && phone ?
+          Object.assign({}, r, {customer: Object.assign({}, r.customer,
+              {phone})}) : null;
+        was = withPhone(was, phones.was);
+        now = withPhone(now, phones.now);
         const sig = (r) => r ? JSON.stringify([r.customer.phone,
           routeKey(r.pickupLocation, r.dropoffLocation), r.rideType,
           journeyTotal(r), r.status === "completed",

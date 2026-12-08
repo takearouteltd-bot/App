@@ -51,6 +51,9 @@ await adminSet(`driverLocations/${uid}`, { lat: 1 });
 await adminSet(`driverWallets/${uid}`, { availableBalance: 12.5 });
 await adminSet('driverPayouts/p1', { driverId: uid, amount: 5, status: 'pending_admin', bankDetails: { accountNumber: '12345678' } });
 await adminSet('rides/r1', { riderId: uid, status: 'scheduled' });
+await adminSet('rides/r1/contact/passenger', { phone: '+447700900222' });
+await adminSet('changeRequests/cr1', { driverId: uid, status: 'pending', accountDetails: { accountNumber: '87654321' } });
+await adminSet('reports/rep1', { reporterId: uid, reporterEmail: 'd@test.dev', description: 'Lost bag' });
 await adminSet('fleetInvites/+447700900111', { phone: '+447700900111', fleetId: 'other', fleetName: 'Other Cars' });
 await D.call('requestFleetJoin', { code: created.joinCode });
 await O.call('decideFleetDriver', { driverId: uid, approve: true, driverType: 'company' });
@@ -74,6 +77,12 @@ for (const p of [`drivers/${uid}`, `driverPrivate/${uid}`, `driverFiles/${uid}`,
   assert.equal(await exists(p), false, p + ' still there');
 }
 assert.equal(await exists('rides/r1'), true);
+step('leftovers: change request and booked-for mobile gone; report kept without the email');
+assert.equal(await exists('changeRequests/cr1'), false);
+assert.equal(await exists('rides/r1/contact/passenger'), false);
+const rep = await adminGet('reports/rep1');
+assert.equal(rep.reporterEmail.stringValue, ''); assert.equal(rep.reporterDeleted.booleanValue, true);
+assert.equal(rep.description.stringValue, 'Lost bag');
 assert.equal(await exists(`paymentAlerts/account_deleted_owing_${uid}`), true, 'what was owed is left for an admin');
 const p1 = await adminGet('driverPayouts/p1');
 assert.equal(p1.bankDetails, undefined); assert.equal(p1.amount.integerValue, '5');

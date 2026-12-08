@@ -863,6 +863,9 @@ service cloud.firestore {
         !request.resource.data.keys().hasAny(["destinationChange", "destinationChanges",
           "originalDropoffLocation", "fareBasis", "bookedBasis", "extraHolds", "cashExtraDue",
           "holdRaise", "reachedDropoffAt", "reachedDropoffPoint", "extendedTrip"]) &&
+        /* Whether the driver was really at the pickup is the server's
+           (functions/arrivalCheck.js). */
+        !("arrivalCheck" in request.resource.data) &&
         /* Paying by card instead of cash is the server's to record
            (functions/cardSwitch.js), as is cash already taken. */
         !request.resource.data.keys().hasAny(["paymentSwitch", "cardLinkTexts", "cashCollected"]) &&
@@ -1044,6 +1047,22 @@ service cloud.firestore {
         signedIn() && (
           resource.data.driverId == request.auth.uid ||
           (resource.data.fleetId is string && fleetStaffOf(resource.data.fleetId))
+        )
+      );
+      allow write: if false;
+    }
+
+    /* A phone customer's number, kept off the ride so the driver on the
+       job cannot read it (functions/customerContact.js). The same offices
+       as the ride itself: its fleet's staff, and the staff of the fleet
+       whose driver took it. Never drivers. Only the server writes it. */
+    match /rideContacts/{rideId} {
+      allow read: if isAdmin() || (
+        signedIn() && (
+          (resource.data.get("fleetId", null) is string &&
+            fleetStaffOf(resource.data.fleetId)) ||
+          (resource.data.get("driverFleetId", null) is string &&
+            fleetStaffOf(resource.data.driverFleetId))
         )
       );
       allow write: if false;

@@ -341,7 +341,8 @@ cc = await adminGet(`fleets/${f.fleetId}/phoneCalls/CC1`);
 assert.equal(cc.status, 'completed'); assert.equal(cc.bot.outcome, 'booked');
 const ride = await adminGet(`rides/${cc.bot.rideId}`);
 assert.equal(ride.source, 'phone'); assert.equal(ride.status, 'dispatching'); assert.equal(ride.bookedBy.via, 'bot'); assert.equal(ride.bookedBy.name, 'Booking bot');
-assert.equal(ride.customer.phone, '+447700900801'); assert.equal(ride.customer.name, 'Sam Jones'); assert.equal(ride.rideType, 'RouteMini');
+assert.equal(ride.customer.phone, '•••801', 'only the last digits on the ride'); assert.equal(ride.customer.hasPhone, true);
+assert.equal((await adminGet(`rideContacts/${cc.bot.rideId}`)).phone, '+447700900801'); assert.equal(ride.customer.name, 'Sam Jones'); assert.equal(ride.rideType, 'RouteMini');
 assert.equal(ride.pickupLocation.address, '12 Station Road, Redditch B97 4AA, UK'); assert.match(ride.notes, /3 passengers/);
 let sms = texts().pop();
 assert.equal(sms.form.To, '+447700900801'); assert.equal(sms.form.From, 'A2B Taxis'); assert.match(sms.form.Body, /^A2B Taxis: your taxi is booked\. From 12 Station Road/);
@@ -404,7 +405,7 @@ await assert.rejects(P.call('bookingLinkBook', { token: linkToken, pickup: pick,
 const lb = await P.call('bookingLinkBook', { token: linkToken, pickup: pick, dropoff: drop, passengers: 2, name: 'Lee', notes: 'Back door' });
 assert.equal(lb.status, 'dispatching');
 const ride3 = await adminGet(`rides/${lb.rideId}`);
-assert.equal(ride3.bookedBy.via, 'link'); assert.equal(ride3.customer.phone, '+447700900803'); assert.equal(ride3.customer.name, 'Lee'); assert.match(ride3.notes, /2 passengers\. Back door/);
+assert.equal(ride3.bookedBy.via, 'link'); assert.equal(ride3.customer.phone, '•••803'); assert.equal((await adminGet(`rideContacts/${lb.rideId}`)).phone, '+447700900803'); assert.equal(ride3.customer.name, 'Lee'); assert.match(ride3.notes, /2 passengers\. Back door/);
 await assert.rejects(P.call('bookingLinkBook', { token: linkToken, pickup: pick, dropoff: drop, passengers: 2 }), /already been used/);
 assert.equal((await P.call('bookingLinkInfo', { token: linkToken })).booked.status, 'dispatching');
 assert.equal(await adminGet(`bookingLinks/${linkToken}`).then((d) => d.rideId), lb.rideId);

@@ -151,7 +151,7 @@ assert.equal(b1.status, 'dispatching');
 let ride = await adminGet(`rides/${b1.rideId}`);
 assert.equal(ride.channel, 'web'); assert.equal(ride.source, 'phone'); assert.equal(ride.bookedBy.via, 'web');
 assert.equal(ride.collectBy, 'cash'); assert.equal(ride.paymentMethod, 'cash'); assert.equal(ride.fleetId, f.fleetId);
-assert.match(ride.notes, /^2 passengers/); assert.equal(ride.customer.phone, '+447700900555'); assert.equal(ride.customer.name, 'Sam');
+assert.match(ride.notes, /^2 passengers/); assert.equal(ride.customer.phone, '•••555'); assert.equal((await adminGet(`rideContacts/${b1.rideId}`)).phone, '+447700900555'); assert.equal(ride.customer.name, 'Sam');
 assert.match(lastText().Body, /^Time Taxis: taxi booked, as soon as possible from 12 Station Road\. Fare about £5\.40/);
 assert.match(lastText().Body, new RegExp(`/t/${b1.trackToken}$`));
 await assert.rejects(C.call('webBook', { token, pickup: PICK, dropoff: DROP, passengers: 5, rideType: 'RouteMini', pay: 'driver' }), /up to 4 passengers/);

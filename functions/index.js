@@ -1,6 +1,7 @@
 const functions = require("firebase-functions");
 const {feeBlocked} = require("./platformFee");
 const {membershipOn} = require("./membershipSwitch");
+const {arrivalUnconfirmed} = require("./arrivalCheck");
 const admin = require("firebase-admin");
 // FieldValue imported directly too: admin.firestore.FieldValue is not
 // filled in under the functions emulator, which the tests run against.
@@ -100,6 +101,7 @@ const CONFIG_DEFAULTS = {
   // the driver ends early is always charged for the part done.
   fares: {minimumFare: 6, earlyEndFullFare: 0},
   cancellation: {fee: 0, freeMinutes: 2, arrivedFee: 0, noShowWaitMinutes: 5,
+    arriveRadiusM: 300,
     driverSharePercent: 100,
     // Card rides: a cancel or no-show costs at least this share of the
     // ride's fare (0 = off). See cancellationTerms.
@@ -209,6 +211,9 @@ async function loadAppConfig() {
           d.cancellation.arrivedFee),
       noShowWaitMinutes: numSetting(data.cancellation, "noShowWaitMinutes",
           d.cancellation.noShowWaitMinutes),
+      // How close "Arrived" must be to the pickup (arrivalCheck.js).
+      arriveRadiusM: numSetting(data.cancellation, "arriveRadiusM",
+          d.cancellation.arriveRadiusM),
       driverSharePercent: Math.min(100, numSetting(data.cancellation,
           "driverSharePercent", d.cancellation.driverSharePercent)),
       farePercent: Math.min(100, numSetting(data.cancellation,
@@ -343,6 +348,9 @@ function bookedPickupMs(ride) {
  */
 function computeWaitingCharge(ride, fallback) {
   if (!ride || !ride.arrivedAt || !ride.startedAt) return 0;
+  // The server could not confirm the driver was at the pickup
+  // (arrivalCheck.js): no waiting is charged.
+  if (arrivalUnconfirmed(ride)) return 0;
   // A ride booked for later (bookLater.js): a driver who is there before
   // the booked time waits for free until then.
   const arrived = Math.max(ride.arrivedAt.toMillis ?
@@ -530,6 +538,7 @@ function cancellationFee(before, after) {
   if (after.cancelledBy === "driver") {
     if (after.cancelReason !== "passenger_no_show") return 0;
     if (before.status !== "arrived" || !(arrivedFee > 0)) return 0;
+    if (arrivalUnconfirmed(after)) return 0;
     const arrived = toMillis(after.arrivedAt);
     if (!arrived) return 0;
     // Booked for later: the wait starts at the booked time, not before.
@@ -538,7 +547,12 @@ function cancellationFee(before, after) {
     return cancelled - waitFrom >= waitMs ? round2(arrivedFee) : 0;
   }
   if (after.cancelledBy !== "rider") return 0;
-  if (before.status === "arrived" && arrivedFee > 0) return round2(arrivedFee);
+  // Not shown to be at the pickup (arrivalCheck.js): no arrival fee, only
+  // the ordinary late-cancel fee below.
+  if (before.status === "arrived" && arrivedFee > 0 &&
+      !arrivalUnconfirmed(after)) {
+    return round2(arrivedFee);
+  }
 
   const fee = numSetting(policy, "fee", 0);
   if (!(fee > 0)) return 0;
@@ -6059,7 +6073,8 @@ exports.startMaskedCall = functions
         }
         return phoneFor("riders", ride.riderId);
       };
-      const otherNumber = phoneBooking ? toE164(ride.customer.phone) :
+      const otherNumber = phoneBooking ?
+        toE164(await customerContacts.customerPhone(rideId, ride)) :
         isDriver ?
         await riderNumber() :
         await phoneFor("drivers", ride.driverId);
@@ -6339,6 +6354,13 @@ const membershipSwitch = require("./membershipSwitch")({
   functions, db, sendPush,
 });
 Object.assign(exports, membershipSwitch.functions);
+// A phone customer's number, kept off the ride (customerContact.js).
+const customerContacts = require("./customerContact")({functions, db});
+Object.assign(exports, customerContacts.functions);
+// The server checks a driver tapping Arrived was really at the pickup.
+Object.assign(exports, require("./arrivalCheck")({
+  functions, db, loadAppConfig, distanceKm,
+}).functions);
 Object.assign(exports, require("./driverPenalty")({
   functions, db, sendPush, loadAppConfig, distanceKm,
 }).functions);

@@ -318,8 +318,24 @@ const seedPrivate = () => seed(async (db) => {
   await setDoc(doc(db, 'rides/waiting'), phoneJob({ customer: { name: 'Lee', phone: '+447700900301' } }));
   await setDoc(doc(db, 'fleetJobOffers/waiting'), { fleetId: 'f1', status: 'dispatching', source: 'phone', customer: { name: 'Lee' }, dispatch: { driverId: null, mode: 'all' }, rideType: 'RouteMini' });
   await setDoc(doc(db, 'rides/appjob'), cAppJob({ riderId: 'pass1' }));
+  await setDoc(doc(db, 'rideContacts/phonejob'), { phone: '+447700900300', fleetId: 'f1', driverFleetId: null, createdAt: Timestamp.now() });
+  await setDoc(doc(db, 'rideContacts/netjob'), { phone: '+447700900302', fleetId: 'f9', driverFleetId: 'f2', createdAt: Timestamp.now() });
 });
 beforeEach(seedPrivate);
+
+test('privacy: a phone customer\'s number (rideContacts) is for the offices, never the driver on the job', async () => {
+  await assertFails(getDoc(doc(as('d1'), 'rideContacts/phonejob')));
+  await assertFails(getDoc(doc(as(stranger), 'rideContacts/phonejob')));
+  await assertFails(getDoc(doc(as('own2'), 'rideContacts/phonejob')));
+  await assertFails(getDoc(doc(as('gone'), 'rideContacts/phonejob')));
+  await assertSucceeds(getDoc(doc(as('op1'), 'rideContacts/phonejob')));
+  await assertSucceeds(getDoc(doc(as('adm'), 'rideContacts/phonejob')));
+  await assertSucceeds(getDoc(doc(as('own2'), 'rideContacts/netjob')));
+  await assertSucceeds(getDocs(query(collection(as('op1'), 'rideContacts'), where('fleetId', '==', 'f1'), where('phone', '==', '+447700900300'))));
+  await assertFails(getDocs(query(collection(as('op1'), 'rideContacts'), where('phone', '==', '+447700900300'))));
+  await assertFails(getDocs(collection(as('d1'), 'rideContacts')));
+  await assertFails(setDoc(doc(as('op1'), 'rideContacts/phonejob'), { phone: '+447700900999', fleetId: 'f1' }));
+});
 
 test('privacy: a stranger cannot read a driver\'s private details or documents', async () => {
   await assertFails(getDoc(doc(as(stranger), 'driverPrivate/priv')));
