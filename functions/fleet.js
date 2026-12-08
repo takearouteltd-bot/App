@@ -2138,7 +2138,9 @@ module.exports = (deps) => {
      a passenger and a driver, so both go. Removed: the sign-in, the
      passenger and driver records and what is under them (cards, saved
      places, documents), push tokens, location, wallet (only when empty),
-     photos and uploaded documents, bank details on past payout records.
+     photos and uploaded documents, bank details on past payout records,
+     account-detail change requests, the mobile of anyone they booked a
+     ride for, and the email on their support reports (forgetLeftovers).
      Kept, as the business's books need them: rides, payments, payout
      amounts, and a fleet's own records (statements, contact cards). A
      fleet's invite to the number stays, so the person can sign up again
@@ -2307,6 +2309,33 @@ module.exports = (deps) => {
   }
 
   /**
+   * Personal details a deleted account leaves outside its own records:
+   * account-detail change requests (bank details, address), the mobile of
+   * someone they booked a ride for (rides/{id}/contact/passenger), and the
+   * email on their support reports. The reports themselves stay, as
+   * safety and dispute records, marked as from a deleted account; so do
+   * rides, chats on them and cancellation records (the books).
+   * @param {string} uid Account being deleted.
+   * @param {string} tag Name for the logs.
+   * @return {Promise<void>}
+   */
+  async function forgetLeftovers(uid, tag) {
+    const step = (what, p) => p.catch((e) =>
+      console.error(tag, what, uid, e.message));
+    await step("changeRequests", db.collection("changeRequests")
+        .where("driverId", "==", uid).get()
+        .then((s) => Promise.all(s.docs.map((d) => d.ref.delete()))));
+    await step("ride contacts", db.collection("rides")
+        .where("riderId", "==", uid).select().get()
+        .then((s) => Promise.all(s.docs.map((d) =>
+          d.ref.collection("contact").doc("passenger").delete()))));
+    await step("reports", db.collection("reports")
+        .where("reporterId", "==", uid).get()
+        .then((s) => Promise.all(s.docs.map((d) =>
+          d.ref.update({reporterEmail: "", reporterDeleted: true})))));
+  }
+
+  /**
    * Removes the account once deleteBlockers has let it through: see the
    * notes at the top of this section for what goes and what is kept.
    * Shared by the person's own delete and an admin's.
@@ -2356,6 +2385,7 @@ module.exports = (deps) => {
       db.collection("riderPublic").doc(uid)]) {
       await db.recursiveDelete(ref);
     }
+    await forgetLeftovers(uid, tag);
     // Membership payments outlive the account (membershipPayments, see
     // index.js): copy any the wallet holds that are not recorded yet
     // (paid before records were kept), then mark them all as from a
