@@ -4,7 +4,7 @@ import { Text } from '../../../components/ui/Text';
 import { Alert } from '../../../components/ui/alert';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { arrayRemove, arrayUnion, doc, getDoc, onSnapshot, setDoc, deleteField } from 'firebase/firestore';
 import { auth, db } from '../../../config/firebase';
 import { money } from '../../../utils/appConfig';
@@ -24,6 +24,7 @@ import {
 } from '../../../components/ui/kit';
 import { distanceText } from '../../../utils/routes';
 import { classLabel } from '../../../constants/vehicleClasses';
+import { PASSENGER_MAP_STYLE } from '../../../utils/passengerMapStyle';
 
 export default function RiderTripDetailsScreen() {
   const navigation = useNavigation();
@@ -247,6 +248,8 @@ export default function RiderTripDetailsScreen() {
       {hasRouteCoords ? (
       <View style={styles.mapContainer}>
         <MapView
+          provider={PROVIDER_GOOGLE}
+          customMapStyle={PASSENGER_MAP_STYLE}
           style={styles.map}
           initialRegion={{
             latitude: pickup.latitude,

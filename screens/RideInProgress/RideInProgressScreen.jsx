@@ -51,6 +51,7 @@ import {
   validCoords,
   regionCovering,
 } from '../../components/ui/kit';
+import { PASSENGER_MAP_STYLE } from '../../utils/passengerMapStyle';
 
 
 export default function RideInProgressScreen() {
@@ -349,6 +350,7 @@ export default function RideInProgressScreen() {
     <SafeAreaView style={styles.container}>
       {initialRegion ? (
       <MapView
+        customMapStyle={PASSENGER_MAP_STYLE}
         ref={mapRef}
         provider={PROVIDER_GOOGLE}
         style={StyleSheet.absoluteFill}

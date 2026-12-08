@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { Text, TextInput } from "../../../components/ui/Text";
 import { Alert } from "../../../components/ui/alert";
-import MapView, { Marker } from "react-native-maps";
+import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import * as Location from "expo-location";
@@ -30,6 +30,7 @@ import {
   Button,
 } from '../../../components/ui/kit';
 import { GOOGLE_MAPS_API_KEY, PLACES_NEW_PROPS, placeCoords } from '../../../config/maps';
+import { PASSENGER_MAP_STYLE } from '../../../utils/passengerMapStyle';
 
 const PLACE_TYPES = {
   home: { icon: "home", label: "Home" },
@@ -299,6 +300,8 @@ export default function MapPickerScreen() {
     >
       {/* Map */}
       <MapView
+        provider={PROVIDER_GOOGLE}
+        customMapStyle={PASSENGER_MAP_STYLE}
         ref={mapRef}
         style={styles.map}
         initialRegion={START_REGION}

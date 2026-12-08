@@ -31,6 +31,7 @@ import { ACTIVE_RIDE_STATUSES } from '../../utils/modeSwitch';
 import CarMarker from '../../components/CarMarker';
 import { bookedPickupMs, ukWhen } from '../../utils/bookLater';
 import { GOOGLE_MAPS_API_KEY } from '../../config/maps';
+import { PASSENGER_MAP_STYLE } from '../../utils/passengerMapStyle';
 
 // Nearby cars: free drivers within this distance of the pickup, whose phone
 // has reported in recently (a driver whose app was closed mid-shift drops off
@@ -340,6 +341,7 @@ export default function HomeScreen() {
     <SafeAreaView style={styles.container}>
       {region ? (
         <MapView
+          customMapStyle={PASSENGER_MAP_STYLE}
           ref={mapRef}
           provider={PROVIDER_GOOGLE}
           style={StyleSheet.absoluteFill}

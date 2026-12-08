@@ -44,6 +44,7 @@ import {
 } from '../../components/ui/kit';
 import { cancellationFeeFor, noShowFeeFor } from '../../utils/cancellation';
 import { money } from '../../utils/appConfig';
+import { PASSENGER_MAP_STYLE } from '../../utils/passengerMapStyle';
 
 
 const STATUS = {
@@ -311,6 +312,7 @@ export default function RideTrackingScreen() {
     <SafeAreaView style={styles.container}>
       {initialRegion ? (
       <MapView
+        customMapStyle={PASSENGER_MAP_STYLE}
         ref={mapRef}
         provider={PROVIDER_GOOGLE}
         style={StyleSheet.absoluteFill}

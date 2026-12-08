@@ -23,8 +23,10 @@
 //
 //   Density over padding. A row is 56pt so it is comfortable to tap, not so
 //   the screen looks airy. Real content beats whitespace.
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
+  Animated,
+  Pressable,
   View,
   TouchableOpacity,
   ActivityIndicator,
@@ -38,6 +40,18 @@ import { Text, TextInput, FONT } from './Text';
 import { Ionicons } from '@expo/vector-icons';
 import { splitAddress } from '../../utils/format';
 import { useNavigation, useRoute } from '@react-navigation/native';
+import { haptics } from '../../utils/haptics';
+
+/* Press feedback (Dec 2026 polish): what you press gives a little under
+   your finger and springs back, so a tap feels taken even before the
+   screen changes. Native-driven, so it stays smooth on a busy screen. */
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+function usePressScale(to = 0.97) {
+  const scale = useRef(new Animated.Value(1)).current;
+  const pressIn = () => Animated.spring(scale, { toValue: to, useNativeDriver: true, speed: 50, bounciness: 0 }).start();
+  const pressOut = () => Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 30, bounciness: 6 }).start();
+  return { scale, pressIn, pressOut };
+}
 
 /* ======================================================================
    TOKENS
@@ -521,7 +535,7 @@ export function Banner({ tone = 'info', title, body, action, icon }) {
    CONTROLS
 ====================================================================== */
 
-export function Button({ title, onPress, variant = 'primary', loading, disabled, icon, style, size }) {
+export function Button({ title, onPress, variant = 'primary', loading, disabled, icon, style, size, haptic = true, accessibilityLabel }) {
   const v =
     variant === 'secondary' ? { bg: COLORS.fill, fg: COLORS.midnight, border: COLORS.fill }
     : variant === 'danger' ? { bg: COLORS.red, fg: COLORS.white, border: COLORS.red }
@@ -531,18 +545,27 @@ export function Button({ title, onPress, variant = 'primary', loading, disabled,
     : { bg: COLORS.primary, fg: COLORS.onPrimary, border: COLORS.primary };
   const off = disabled || loading;
   const small = size === 'small';
+  const press = usePressScale(small ? 0.95 : 0.97);
+  // The main actions tick under the finger; quiet buttons stay quiet.
+  const handlePress = (e) => {
+    if (haptic && variant !== 'ghost' && variant !== 'secondary') haptics.tap();
+    if (onPress) onPress(e);
+  };
   return (
-    <TouchableOpacity
-      onPress={onPress}
+    <AnimatedPressable
+      onPress={handlePress}
+      onPressIn={press.pressIn}
+      onPressOut={press.pressOut}
       disabled={off}
-      activeOpacity={0.85}
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel || title}
       accessibilityState={{ disabled: !!off, busy: !!loading }}
       style={[
         s.btn,
         small && { minHeight: 42, paddingHorizontal: SPACE[4] },
         { backgroundColor: v.bg, borderColor: v.border, opacity: off ? 0.5 : 1 },
         style,
+        { transform: [{ scale: press.scale }] },
       ]}
     >
       {loading ? (
@@ -553,17 +576,22 @@ export function Button({ title, onPress, variant = 'primary', loading, disabled,
           <Text style={[s.btnText, small && { fontSize: 14 }, { color: v.fg }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{title}</Text>
         </>
       )}
-    </TouchableOpacity>
+    </AnimatedPressable>
   );
 }
 
-/* A round icon button, for map controls and sheet headers. */
+/* A round icon button, for map controls and sheet headers. The touch area
+   reaches a little past the circle, so a thumb on a moving car still hits
+   it. Name what it does in accessibilityLabel: there is no text. */
 export function IconButton({ icon, onPress, tone, size = 44, accessibilityLabel }) {
   const dark = tone === 'dark';
+  const press = usePressScale(0.92);
   return (
-    <TouchableOpacity
-      onPress={onPress}
-      activeOpacity={0.8}
+    <AnimatedPressable
+      onPress={(e) => { haptics.select(); if (onPress) onPress(e); }}
+      onPressIn={press.pressIn}
+      onPressOut={press.pressOut}
+      hitSlop={8}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       style={[
@@ -575,10 +603,11 @@ export function IconButton({ icon, onPress, tone, size = 44, accessibilityLabel 
           borderRadius: size / 2,
           backgroundColor: dark ? COLORS.midnight : COLORS.white,
         },
+        { transform: [{ scale: press.scale }] },
       ]}
     >
       <Ionicons name={icon} size={20} color={dark ? COLORS.lime : COLORS.midnight} />
-    </TouchableOpacity>
+    </AnimatedPressable>
   );
 }
 
@@ -591,7 +620,10 @@ export function Segmented({ options, value, onChange, style }) {
         return (
           <TouchableOpacity
             key={opt.value}
-            onPress={() => onChange && onChange(opt.value)}
+            onPress={() => {
+              if (!active) haptics.select();
+              if (onChange) onChange(opt.value);
+            }}
             activeOpacity={0.8}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
@@ -608,9 +640,12 @@ export function Segmented({ options, value, onChange, style }) {
 export function Chip({ label, icon, active, onPress, style }) {
   return (
     <TouchableOpacity
-      onPress={onPress}
+      onPress={(e) => { haptics.select(); if (onPress) onPress(e); }}
       activeOpacity={0.8}
       disabled={!onPress}
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!active }}
       style={[s.chip, active && { backgroundColor: COLORS.midnight, borderColor: COLORS.midnight }, style]}
     >
       {icon ? (
@@ -724,10 +759,26 @@ export function Loading({ label }) {
   );
 }
 
-/* Grey blocks while real content loads. Calmer than a spinner on a list. */
-export function Skeleton({ lines = 3 }) {
+/* Grey blocks while real content loads. Calmer than a spinner on a list.
+   They breathe gently so the screen reads as loading, not empty. */
+function usePulse() {
+  const v = useRef(new Animated.Value(0.55)).current;
+  useEffect(() => {
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(v, { toValue: 1, duration: 700, useNativeDriver: true }),
+      Animated.timing(v, { toValue: 0.55, duration: 700, useNativeDriver: true }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [v]);
+  return v;
+}
+
+export function Skeleton({ lines = 3, style }) {
+  const opacity = usePulse();
   return (
-    <Card>
+    <Card style={style}>
+      <Animated.View style={{ opacity }} accessibilityLabel="Loading" accessible>
       {Array.from({ length: lines }).map((_, i) => (
         <View
           key={i}
@@ -740,8 +791,28 @@ export function Skeleton({ lines = 3 }) {
           }}
         />
       ))}
+      </Animated.View>
     </Card>
   );
+}
+
+/* A few skeleton cards in place of a list that is loading. */
+export function SkeletonList({ count = 3, lines = 2 }) {
+  return (
+    <View style={{ gap: SPACE[3] }}>
+      {Array.from({ length: count }).map((_, i) => <Skeleton key={i} lines={lines} />)}
+    </View>
+  );
+}
+
+/* Content that eases in when it arrives instead of popping, so a screen
+   filling from the server does not flicker. */
+export function FadeIn({ children, style, duration = 180, delay = 0 }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(opacity, { toValue: 1, duration, delay, useNativeDriver: true }).start();
+  }, [opacity, duration, delay]);
+  return <Animated.View style={[{ opacity }, style]}>{children}</Animated.View>;
 }
 
 /* ======================================================================

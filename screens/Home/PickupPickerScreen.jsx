@@ -24,6 +24,7 @@ import {
   isCoord,
   regionFrom,
 } from '../../components/ui/kit';
+import { PASSENGER_MAP_STYLE } from '../../utils/passengerMapStyle';
 
 
 /* Drop a pin on your exact pickup point.
@@ -157,6 +158,7 @@ export default function PickupPickerScreen() {
       <View style={styles.mapWrap}>
         {region ? (
           <MapView
+            customMapStyle={PASSENGER_MAP_STYLE}
             ref={mapRef}
             provider={PROVIDER_GOOGLE}
             style={StyleSheet.absoluteFill}

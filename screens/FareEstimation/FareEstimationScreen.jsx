@@ -60,6 +60,7 @@ import {
   isCoord,
   regionCovering,
 } from '../../components/ui/kit';
+import { PASSENGER_MAP_STYLE } from '../../utils/passengerMapStyle';
 
 
 // Job categories (constants/vehicleClasses.js), each priced from its own
@@ -530,6 +531,7 @@ export default function FareEstimationScreen({ route }) {
       <View style={styles.mapWrap}>
         {initialRegion ? (
         <MapView
+          customMapStyle={PASSENGER_MAP_STYLE}
           ref={mapRef}
           provider={PROVIDER_GOOGLE}
           style={StyleSheet.absoluteFill}

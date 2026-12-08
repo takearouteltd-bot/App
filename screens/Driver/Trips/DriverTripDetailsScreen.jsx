@@ -4,7 +4,7 @@ import { Text } from '../../../components/ui/Text';
 import { driverFeeOn } from '../../../utils/fares';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import MapView, { Marker, Polyline } from 'react-native-maps';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../../../config/firebase';
 import { currencySymbol } from '../../../utils/appConfig';
@@ -16,6 +16,7 @@ import {
   formatWhen,
 } from '../../../components/ui/kit';
 import { distanceText } from '../../../utils/routes';
+import { DRIVER_MAP_STYLE } from '../../../utils/driverMapStyle';
 
 export default function DriverTripDetailsScreen() {
   const navigation = useNavigation();
@@ -106,6 +107,8 @@ export default function DriverTripDetailsScreen() {
       {hasRouteCoords ? (
         <View style={styles.mapContainer}>
           <MapView
+            provider={PROVIDER_GOOGLE}
+            customMapStyle={DRIVER_MAP_STYLE}
             style={styles.map}
             initialRegion={{
               latitude: pickup.latitude,

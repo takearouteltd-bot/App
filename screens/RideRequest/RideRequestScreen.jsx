@@ -26,6 +26,7 @@ import {
   RouteLine, Loading, MapUnavailable, isCoord, validCoords, regionCovering,
 } from '../../components/ui/kit';
 import { distanceText } from '../../utils/routes';
+import { PASSENGER_MAP_STYLE } from '../../utils/passengerMapStyle';
 
 
 // How long we have been looking. Real elapsed time, rather than a progress bar
@@ -307,6 +308,7 @@ export default function RideRequestScreen() {
     <SafeAreaView style={styles.container}>
       {initialRegion ? (
         <MapView
+          customMapStyle={PASSENGER_MAP_STYLE}
           ref={mapRef}
           provider={PROVIDER_GOOGLE}
           style={StyleSheet.absoluteFill}
