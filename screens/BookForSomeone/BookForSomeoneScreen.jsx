@@ -9,6 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Alert } from '../../components/ui/alert';
 import { Banner, Button, Chip, COLORS, Field, Footer, RADIUS, Screen, ScreenHeader, SPACE, TYPE } from '../../components/ui/kit';
 import { cleanName, NAME_MAX, prettyPhone, recentPeople, rememberPerson, ukPhone } from '../../utils/bookingFor';
+import { haptics } from '../../utils/haptics';
 
 export default function BookForSomeoneScreen({ navigation, route }) {
   const prefill = route.params?.prefill || {};
@@ -44,6 +45,9 @@ export default function BookForSomeoneScreen({ navigation, route }) {
 
   const seePrices = async () => {
     const who = cleanName(name);
+    // Something is missing: a nudge before the alert says what.
+    const missing = !who || !phoneOk || !pickup || !destination;
+    if (missing) haptics.warning();
     if (!who) {
       Alert.alert('Who is riding?', 'Add the name of the person you are booking for, so the driver knows who to look for.');
       return;
@@ -164,6 +168,6 @@ const styles = StyleSheet.create({
   },
   place: { flexDirection: 'row', alignItems: 'center', gap: SPACE[3], padding: SPACE[4] },
   placeText: { ...TYPE.body, color: COLORS.ink },
-  change: { color: COLORS.blue, fontWeight: '700', fontSize: 14 },
+  change: { ...TYPE.small, color: COLORS.blue, fontWeight: '700' },
   line: { height: 1, backgroundColor: COLORS.line, marginLeft: SPACE[4] + 18 + SPACE[3] },
 });

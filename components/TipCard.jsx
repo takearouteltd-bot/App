@@ -9,6 +9,7 @@ import { Alert } from './ui/alert';
 import { Button, Card, Chip, Field, COLORS, SPACE, TYPE } from './ui/kit';
 import { currencySymbol, money, useAppConfig } from '../utils/appConfig';
 import { MIN_TIP, canTip, maxTip, paidTip, tipDriver, tipPresets } from '../utils/tips';
+import { haptics } from '../utils/haptics';
 
 export default function TipCard({ ride, rideId, driverName = 'your driver', onAddCard, style }) {
   const config = useAppConfig();
@@ -44,8 +45,10 @@ export default function TipCard({ ride, rideId, driverName = 'your driver', onAd
     setBusy(true);
     try {
       await tipDriver(rideId, amount);
+      haptics.success();
       // The ride listener brings the thank you in when the server records it.
     } catch (error) {
+      haptics.error();
       if (error?.details?.reason === 'no_card') {
         Alert.alert('Add a card', 'Tips are paid by card. Add one, then come back to tip.', [
           { text: 'Not now', style: 'cancel' },

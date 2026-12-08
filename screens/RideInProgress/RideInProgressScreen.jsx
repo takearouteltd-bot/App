@@ -47,11 +47,13 @@ import {
   RouteLine,
   Loading,
   MapUnavailable,
+  FadeIn,
   isCoord,
   validCoords,
   regionCovering,
 } from '../../components/ui/kit';
 import { PASSENGER_MAP_STYLE } from '../../utils/passengerMapStyle';
+import { haptics } from '../../utils/haptics';
 
 
 export default function RideInProgressScreen() {
@@ -114,6 +116,7 @@ export default function RideInProgressScreen() {
       if ((data.status === 'cancelled' || data.status === 'canceled') && !hasFinished) {
         hasFinished = true;
         if (data.cancelledBy === 'driver') {
+          haptics.warning();
           Alert.alert(
             'Trip ended',
             'Your driver could not finish this trip. You have not been charged.'
@@ -126,6 +129,8 @@ export default function RideInProgressScreen() {
       if (data.status === 'completed' && !hasFinished) {
         hasFinished = true;
         if (endTimer) clearTimeout(endTimer);
+        // Once (hasFinished): the trip is done.
+        haptics.success();
         // A short beat so the sheet does not vanish mid-sentence.
         finishTimer = setTimeout(() => {
           navigation.reset({
@@ -220,7 +225,8 @@ export default function RideInProgressScreen() {
         confirmChange(place, result.quote);
       }
     } catch (error) {
-      Alert.alert('Could not change the destination', error?.message || 'Please try again.');
+      haptics.error();
+      Alert.alert('Could not change the destination', error?.message || 'Your trip continues as booked. Please try again.');
     } finally {
       setChangeBusy(false);
     }
@@ -255,7 +261,9 @@ export default function RideInProgressScreen() {
         if (mounted.current && result?.quote) confirmChange(changeTo, result.quote);
       })
       .catch((error) => {
-        if (mounted.current) Alert.alert('Could not change the destination', error?.message || 'Please try again.');
+        if (!mounted.current) return;
+        haptics.error();
+        Alert.alert('Could not change the destination', error?.message || 'Your trip continues as booked. Please try again.');
       })
       .finally(() => {
         if (mounted.current) setChangeBusy(false);
@@ -270,6 +278,19 @@ export default function RideInProgressScreen() {
     if (!changePending) return undefined;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
+  }, [changePending]);
+
+  // The driver answered a change of destination while the passenger
+  // watched: one buzz when the request stops being pending, kind by answer.
+  const wasPending = useRef(false);
+  useEffect(() => {
+    if (wasPending.current && !changePending && change) {
+      if (change.state === 'accepted') haptics.success();
+      else haptics.warning();
+    }
+    wasPending.current = changePending;
+    // Keyed on the pending flag only: one buzz per request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [changePending]);
 
   /* Ending a trip that is already under way. The ride is marked cancelled
@@ -308,6 +329,7 @@ export default function RideInProgressScreen() {
               // The ride listener above takes them to the trip summary.
             } catch (error) {
               console.log('Error ending trip:', error);
+              haptics.error();
               Alert.alert('Could not end the trip', 'Please try again, or speak to your driver.');
               setEnding(false);
             }
@@ -456,7 +478,9 @@ export default function RideInProgressScreen() {
           ) : null}
         </View>
 
+        {/* The driver's details ease in when they arrive instead of popping. */}
         {driverData ? (
+          <FadeIn>
           <Card style={styles.driverCard}>
             <DriverPhotoPlate driver={driverData} size={52} badge={<PresenceDot online />} />
 
@@ -469,7 +493,7 @@ export default function RideInProgressScreen() {
                   {[driverData.vehicleColor, driverData.makeModel].filter(Boolean).join(' ') || 'Vehicle'}
                 </Text>
                 {rating ? (
-                  <View style={styles.rating}>
+                  <View style={styles.rating} accessible accessibilityLabel={`Rated ${rating} out of 5`}>
                     <Ionicons name="star" size={13} color={COLORS.star} />
                     <Text style={styles.ratingText}>{rating}</Text>
                   </View>
@@ -477,6 +501,7 @@ export default function RideInProgressScreen() {
               </View>
             </View>
           </Card>
+          </FadeIn>
         ) : null}
 
         {driverData ? (
@@ -511,7 +536,7 @@ export default function RideInProgressScreen() {
             <Banner
               tone="info"
               title="Waiting for your driver to accept…"
-              body={`${shortName(change.to)} for ${money(change.newTotal, change.currency)}. ${secondsLeft(change, now)} s left.`}
+              body={`${shortName(change.to)} for ${money(change.newTotal, change.currency)}. ${secondsLeft(change, now)}s left.`}
             />
           </View>
         ) : changeOutcome ? (
@@ -575,6 +600,7 @@ export default function RideInProgressScreen() {
           disabled={ending}
           activeOpacity={0.8}
           accessibilityRole="button"
+          accessibilityState={{ disabled: ending, busy: ending }}
         >
           <Text style={styles.endEarlyText}>
             {ending ? 'Ending…' : 'End trip early'}

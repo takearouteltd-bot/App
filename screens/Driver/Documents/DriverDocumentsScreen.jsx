@@ -18,8 +18,9 @@ import { selectUploadAsset } from '../../../helpers/uploadPicker';
 import { DRIVER_DOCUMENTS, expiryStatus, describeExpiry, expiryAlertsFor } from '../../../constants/driverDocuments';
 import { submitChangeRequest, uploadPendingDocument, useChangeRequests } from '../../../utils/changeRequests';
 import {
-  COLORS, TYPE, SPACE, Screen, ScreenHeader, Section, Card, StatusPill, Button, Field, Loading,
+  COLORS, TYPE, SPACE, Screen, ScreenHeader, Section, Card, StatusPill, Button, Field, SkeletonList, FadeIn,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 
 // "31/12/2027" -> "2027-12-31", or null if not a real date.
 function parseUkDate(text) {
@@ -49,7 +50,7 @@ export default function DriverDocumentsScreen({ navigation }) {
     const picked = await selectUploadAsset();
     if (!picked) return;
     if (picked.error) {
-      Alert.alert('Upload', picked.error);
+      Alert.alert('Could not use that file', picked.error);
       return;
     }
     setAsset(picked);
@@ -90,10 +91,17 @@ export default function DriverDocumentsScreen({ navigation }) {
       setActive(null);
       setAsset(null);
       setExpiryText('');
+      haptics.success();
       Alert.alert('Document sent', 'We will check it and update your record. You can keep driving on your current document until it expires.');
     } catch (error) {
       console.log('Document request error:', error);
-      Alert.alert('Upload failed', error?.code ? `Please try again. (${error.code})` : 'Please try again.');
+      haptics.error();
+      Alert.alert(
+        'Upload failed',
+        error?.code
+          ? `Your document was not sent. Check your connection and try again. (${error.code})`
+          : 'Your document was not sent. Check your connection and try again.'
+      );
     } finally {
       setSending(false);
     }
@@ -102,7 +110,9 @@ export default function DriverDocumentsScreen({ navigation }) {
   if (!driver) {
     return (
       <Screen scroll={false}>
-        <Loading />
+        <View style={styles.content}>
+          <SkeletonList count={4} lines={2} />
+        </View>
       </Screen>
     );
   }
@@ -124,6 +134,7 @@ export default function DriverDocumentsScreen({ navigation }) {
             onBack={() => navigation.goBack()}
           />
 
+          <FadeIn>
           <Card tone="dark" style={styles.hero}>
             <Text style={styles.heroLabel}>Uploaded</Text>
             <Text style={styles.heroValue}>
@@ -144,7 +155,7 @@ export default function DriverDocumentsScreen({ navigation }) {
                 {alerts.length === 1 ? '1 document needs updating' : `${alerts.length} documents need updating`}
               </Text>
               {alerts.map((a) => (
-                <Text key={a.key} style={[TYPE.body, { marginTop: 4 }]}>
+                <Text key={a.key} style={[TYPE.body, { marginTop: SPACE[1] }]}>
                   {a.label}: {describeExpiry(a).toLowerCase()}
                 </Text>
               ))}
@@ -192,6 +203,7 @@ export default function DriverDocumentsScreen({ navigation }) {
                           style={{ marginTop: SPACE[4] }}
                           label="New expiry date"
                           placeholder="DD/MM/YYYY"
+                          hint="As printed on the new document"
                           keyboardType="numbers-and-punctuation"
                           value={expiryText}
                           onChangeText={setExpiryText}
@@ -204,12 +216,23 @@ export default function DriverDocumentsScreen({ navigation }) {
                     </View>
                   ) : (
                     <View style={styles.docActions}>
-                      {url ? <Button title="View" variant="ghost" style={styles.smallBtn} onPress={() => Linking.openURL(url)} /> : null}
+                      {url ? (
+                        <Button
+                          title="View"
+                          variant="ghost"
+                          size="small"
+                          style={styles.smallBtn}
+                          accessibilityLabel={`View ${item.label}`}
+                          onPress={() => Linking.openURL(url)}
+                        />
+                      ) : null}
                       {!pending ? (
                         <Button
                           title={url ? 'Upload new' : 'Upload'}
                           variant="ghost"
+                          size="small"
                           style={styles.smallBtn}
+                          accessibilityLabel={`${url ? 'Upload a new' : 'Upload'} ${item.label}`}
                           onPress={() => { setActive(item.id); setAsset(null); setExpiryText(''); }}
                         />
                       ) : null}
@@ -219,6 +242,7 @@ export default function DriverDocumentsScreen({ navigation }) {
               );
             })}
           </Section>
+          </FadeIn>
         </ScrollView>
       </KeyboardAvoidingView>
     </Screen>
@@ -234,5 +258,5 @@ const styles = StyleSheet.create({
   docHead: { flexDirection: 'row', alignItems: 'flex-start' },
   docTitle: { ...TYPE.subhead, marginBottom: 2 },
   docActions: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: SPACE[2], marginRight: -SPACE[3] },
-  smallBtn: { minHeight: 36, paddingHorizontal: SPACE[3] },
+  smallBtn: { paddingHorizontal: SPACE[3] },
 });

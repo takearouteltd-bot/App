@@ -18,9 +18,10 @@ import {
   Section,
   RowGroup,
   Banner,
-  Loading,
+  SkeletonList,
   ScreenHeader,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 
 /* This screen used to offer five switches — push, email, SMS, marketing and
    location sharing — none of which were read by anything. Nothing in the app
@@ -52,7 +53,8 @@ export default function PreferencesScreen() {
       await setDoc(doc(db, 'riders', user.uid), { preferFemaleDriver: next }, { merge: true });
     } catch (error) {
       setFemaleOnly(!next);
-      Alert.alert('Could not save', 'Please try again.');
+      haptics.error();
+      Alert.alert('Could not save', 'Check your connection and try again.');
     }
   };
 
@@ -92,12 +94,14 @@ export default function PreferencesScreen() {
         const ok = await unregisterPushNotifications(user.uid);
         if (!ok) {
           setPushOn(true);
-          Alert.alert('Could not save', 'Please try again.');
+          haptics.error();
+          Alert.alert('Could not save', 'Check your connection and try again.');
         }
       }
     } catch (error) {
       setPushOn(!next);
-      Alert.alert('Could not save', 'Please try again.');
+      haptics.error();
+      Alert.alert('Could not save', 'Check your connection and try again.');
     } finally {
       setSaving(false);
     }
@@ -105,8 +109,8 @@ export default function PreferencesScreen() {
 
   if (loading) {
     return (
-      <Screen scroll={false}>
-        <Loading />
+      <Screen>
+        <SkeletonList count={2} lines={2} />
       </Screen>
     );
   }
@@ -130,6 +134,7 @@ export default function PreferencesScreen() {
                   <Switch
                     value={femaleOnly}
                     onValueChange={toggleFemaleOnly}
+                    accessibilityLabel="Female drivers only"
                     trackColor={{ false: COLORS.line, true: COLORS.limeDeep }}
                     thumbColor={COLORS.white}
                   />
@@ -151,6 +156,7 @@ export default function PreferencesScreen() {
                 <Switch
                   value={pushOn}
                   onValueChange={togglePush}
+                  accessibilityLabel="Push notifications"
                   disabled={saving}
                   trackColor={{ false: COLORS.line, true: COLORS.limeDeep }}
                   thumbColor={COLORS.white}

@@ -9,8 +9,10 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../../config/firebase';
 import { Alert } from '../../../components/ui/alert';
 import {
-  COLORS, TYPE, SPACE, Screen, ScreenHeader, Card, Chip, Button, EmptyState, RouteLine,
+  COLORS, TYPE, SPACE, Screen, ScreenHeader, Card, Chip, Button, EmptyState, FadeIn, RouteLine, SkeletonList,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
+import { personName } from '../../../utils/format';
 import { classLabel } from '../../../constants/vehicleClasses';
 import { money } from '../../../utils/appConfig';
 import { bookedWhen, declineBookedJob, followOnError, useBookedJobs } from '../../../utils/followOn';
@@ -20,11 +22,26 @@ const PAY = { account: 'On account', card: 'Card (your terminal)', online: 'Paid
 export default function DriverBookedJobsScreen() {
   const uid = getAuth().currentUser?.uid || null;
   const [fleetId, setFleetId] = useState(null);
+  // Look only (Dec 2026 polish): grey cards while the list loads, rather
+  // than "No booked jobs" flashing up first. The driver record says whether
+  // there is a fleet at all; the fleet's list then gets a moment to arrive.
+  const [driverLoaded, setDriverLoaded] = useState(!uid);
+  const [listSettled, setListSettled] = useState(false);
   useEffect(() => {
     if (!uid) return undefined;
-    return onSnapshot(doc(db, 'drivers', uid), (s) => setFleetId(s.data()?.fleetId || null), () => {});
+    return onSnapshot(
+      doc(db, 'drivers', uid),
+      (s) => { setFleetId(s.data()?.fleetId || null); setDriverLoaded(true); },
+      () => setDriverLoaded(true)
+    );
   }, [uid]);
   const jobs = useBookedJobs(uid, fleetId);
+  useEffect(() => {
+    if (!fleetId) return undefined;
+    const t = setTimeout(() => setListSettled(true), 1500);
+    return () => clearTimeout(t);
+  }, [fleetId]);
+  const loading = !jobs.length && (!driverLoaded || (fleetId && !listSettled));
   const [busy, setBusy] = useState(null);
 
   const cantDo = (job) =>
@@ -41,7 +58,8 @@ export default function DriverBookedJobsScreen() {
             try {
               await declineBookedJob(job.id);
             } catch (error) {
-              Alert.alert('That did not work', followOnError(error));
+              haptics.error();
+              Alert.alert('Could not give the job back', followOnError(error));
             } finally {
               setBusy(null);
             }
@@ -56,7 +74,9 @@ export default function DriverBookedJobsScreen() {
         title="Booked jobs"
         subtitle={jobs.length ? `${jobs.length} from your office` : undefined}
       />
-      {!jobs.length ? (
+      {loading ? (
+        <SkeletonList count={2} lines={4} />
+      ) : !jobs.length ? (
         <EmptyState
           icon="calendar-outline"
           title="No booked jobs"
@@ -64,10 +84,11 @@ export default function DriverBookedJobsScreen() {
         />
       ) : (
         jobs.map((job) => (
-          <Card key={job.id} style={styles.card}>
+          <FadeIn key={job.id}>
+          <Card style={styles.card}>
             <View style={styles.top}>
-              <Text style={TYPE.subhead}>{bookedWhen(job.pickupAt)}</Text>
-              <Text style={TYPE.callout}>{money(job.fare || 0, job.currency || 'GBP')}</Text>
+              <Text style={[TYPE.subhead, { flex: 1 }]} numberOfLines={1}>{bookedWhen(job.pickupAt)}</Text>
+              <Text style={[TYPE.callout, { fontVariant: ['tabular-nums'] }]}>{money(job.fare || 0, job.currency || 'GBP')}</Text>
             </View>
             <View style={styles.chips}>
               <Chip label={classLabel(job.rideType)} active />
@@ -76,10 +97,10 @@ export default function DriverBookedJobsScreen() {
             </View>
             <RouteLine compact pickup={job.pickupLocation?.address} dropoff={job.dropoffLocation?.address} />
             {job.customerName ? (
-              <Text style={[TYPE.small, { marginTop: SPACE[2] }]}>Customer: {job.customerName}</Text>
+              <Text style={[TYPE.small, { marginTop: SPACE[2] }]} numberOfLines={1}>Customer: {personName(job.customerName)}</Text>
             ) : null}
             {job.accountCompany ? (
-              <Text style={[TYPE.small, { marginTop: SPACE[1] }]}>Account: {job.accountCompany}</Text>
+              <Text style={[TYPE.small, { marginTop: SPACE[1] }]} numberOfLines={1}>Account: {job.accountCompany}</Text>
             ) : null}
             {job.notes ? (
               <Text style={[TYPE.small, { marginTop: SPACE[1], color: COLORS.inkSoft }]}>{job.notes}</Text>
@@ -97,6 +118,7 @@ export default function DriverBookedJobsScreen() {
               onPress={() => cantDo(job)}
             />
           </Card>
+          </FadeIn>
         ))
       )}
     </Screen>
@@ -105,6 +127,6 @@ export default function DriverBookedJobsScreen() {
 
 const styles = StyleSheet.create({
   card: { marginBottom: SPACE[3] },
-  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: SPACE[3] },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACE[2], marginVertical: SPACE[3] },
 });

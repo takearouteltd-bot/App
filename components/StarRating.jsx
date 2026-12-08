@@ -5,6 +5,7 @@ import { Text } from './ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, TYPE, SPACE } from './ui/kit';
 import { submitRating } from '../utils/ratings';
+import { haptics } from '../utils/haptics';
 
 const WORDS = ['', 'Poor', 'Fair', 'Good', 'Great', 'Excellent'];
 
@@ -15,6 +16,7 @@ export default function StarRating({ rideId, who, existing, prompt, style }) {
 
   const rate = async (n) => {
     if (saved) return;
+    haptics.select();
     setStars(n);
     try {
       await submitRating(rideId, who, n);
@@ -22,6 +24,7 @@ export default function StarRating({ rideId, who, existing, prompt, style }) {
       setError(null);
     } catch (e) {
       console.log('Rating save failed:', e);
+      haptics.error();
       setError('Could not save your rating. Tap a star to try again.');
     }
   };
@@ -37,6 +40,7 @@ export default function StarRating({ rideId, who, existing, prompt, style }) {
             disabled={saved}
             activeOpacity={0.7}
             style={styles.star}
+            hitSlop={{ top: 6, bottom: 6, left: 2, right: 2 }}
             accessibilityRole="button"
             accessibilityLabel={`${n} star${n === 1 ? '' : 's'}`}
             accessibilityState={{ selected: n <= stars, disabled: saved }}

@@ -86,8 +86,8 @@ export default function DriverTripDetailsScreen() {
     // First-mile pricing: one Distance line (M&S, 20 Nov 2026).
     ...(trip.fare?.pricing === 'first_mile'
       ? [['Distance', (Number(trip.fare?.baseFare) || 0) + (Number(trip.fare?.distanceFare) || 0)]]
-      : [['Base Fare', trip.fare?.baseFare], ['Distance Fare', trip.fare?.distanceFare]]),
-    trip.fare?.pricing === 'first_mile' && !(trip.fare?.timeFare > 0) ? null : ['Time Fare', trip.fare?.timeFare],
+      : [['Base fare', trip.fare?.baseFare], ['Distance fare', trip.fare?.distanceFare]]),
+    trip.fare?.pricing === 'first_mile' && !(trip.fare?.timeFare > 0) ? null : ['Time fare', trip.fare?.timeFare],
     trip.fare?.stopCharge > 0 ? [`Stops (${Number(trip.fare.stops) || 0})`, trip.fare.stopCharge] : null,
     trip.fare?.vat > 0 ? ['VAT', trip.fare?.vat] : null,
     trip.fare?.fullTotal > trip.fare?.total ? ['Full journey', trip.fare.fullTotal] : null,
@@ -100,7 +100,7 @@ export default function DriverTripDetailsScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title="Trip Details" subtitle={formatWhen(trip.timestamps?.createdAt) || 'Date unknown'} />
+      <ScreenHeader title="Trip details" subtitle={formatWhen(trip.timestamps?.createdAt) || 'Date unknown'} />
 
       {/* Map. Trips without saved coordinates simply have no map, rather
           than falling back to a fixed point on the other side of the world. */}
@@ -186,10 +186,10 @@ export default function DriverTripDetailsScreen() {
             <View style={styles.riderRow}>
               <Avatar uri={trip.passengerFor ? null : rider?.image} name={passengerName} size={52} />
               <View style={{ flex: 1 }}>
-                <Text style={TYPE.subhead}>{passengerName}</Text>
+                <Text style={TYPE.subhead} numberOfLines={1}>{passengerName}</Text>
                 {phoneCustomer ? <Text style={TYPE.small}>Phone booking</Text> : null}
                 {trip.passengerFor ? (
-                  <Text style={TYPE.small}>Booked by {trip.bookedByName || rider?.name || 'a passenger'}</Text>
+                  <Text style={TYPE.small} numberOfLines={1}>Booked by {trip.bookedByName || rider?.name || 'a passenger'}</Text>
                 ) : null}
               </View>
               {phoneCustomer ? null : (
@@ -203,18 +203,18 @@ export default function DriverTripDetailsScreen() {
         )}
       </Section>
 
-      <Section title="Payment Summary">
+      <Section title="Payment summary">
         <Card>
           {fareLines.map(([label, value]) => (
             <View key={label} style={styles.paymentRow}>
-              <Text style={[TYPE.body, { color: COLORS.inkSoft }]}>{label}</Text>
+              <Text style={[TYPE.body, { color: COLORS.inkSoft, flexShrink: 1 }]}>{label}</Text>
               <Text style={TYPE.callout}>
                 {currency}{value?.toFixed(2) || '0.00'}
               </Text>
             </View>
           ))}
           <View style={styles.totalRow}>
-            <Text style={styles.totalLabel}>{status === 'completed' ? 'Total Paid' : status === 'cancelled' || status === 'canceled' ? 'Booked fare' : 'Fare'}</Text>
+            <Text style={styles.totalLabel}>{status === 'completed' ? 'Total paid' : status === 'cancelled' || status === 'canceled' ? 'Booked fare' : 'Fare'}</Text>
             <Text style={styles.totalLabel}>
               {currency}{fareTotal.toFixed(2)}
             </Text>
@@ -258,7 +258,7 @@ export default function DriverTripDetailsScreen() {
       ) : null}
 
       <Button
-        title="Report an Issue"
+        title="Report an issue"
         icon="warning-outline"
         variant="danger"
         style={{ marginTop: status === 'completed' && trip.id ? SPACE[3] : SPACE[7] }}
@@ -290,7 +290,7 @@ const styles = StyleSheet.create({
   card: { marginTop: SPACE[4] },
   statusRow: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    marginBottom: SPACE[4],
+    gap: SPACE[3], marginBottom: SPACE[4],
   },
   stats: {
     marginTop: SPACE[5], paddingTop: SPACE[4],
@@ -298,19 +298,19 @@ const styles = StyleSheet.create({
   },
   riderRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE[3] },
   rating: {
-    flexDirection: 'row', alignItems: 'center', gap: 4,
-    backgroundColor: COLORS.fill, paddingHorizontal: SPACE[3], paddingVertical: 6,
+    flexDirection: 'row', alignItems: 'center', gap: SPACE[1],
+    backgroundColor: COLORS.fill, paddingHorizontal: SPACE[3], paddingVertical: SPACE[1],
     borderRadius: RADIUS.pill,
   },
-  ratingText: { fontSize: 13, fontWeight: '700', color: COLORS.ink },
+  ratingText: { ...TYPE.small, fontWeight: '700', color: COLORS.ink },
   paymentRow: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingVertical: SPACE[2],
+    gap: SPACE[3], paddingVertical: SPACE[2],
   },
   totalRow: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
     marginTop: SPACE[2], paddingTop: SPACE[3],
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.line,
   },
-  totalLabel: { ...TYPE.subhead, fontSize: 17, fontWeight: '800', color: COLORS.midnight },
+  totalLabel: { ...TYPE.subhead, fontWeight: '800', color: COLORS.midnight },
 });

@@ -11,7 +11,8 @@ import { doc, onSnapshot, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../../../config/firebase';
 import { money } from '../../../utils/appConfig';
 import StarRating from '../../../components/StarRating';
-import { COLORS, TYPE, SPACE, SHADOW, Banner, Card, Button, Loading, RouteLine, StatRow } from '../../../components/ui/kit';
+import { COLORS, TYPE, SPACE, SHADOW, Banner, Card, Button, RouteLine, Skeleton, SkeletonList, StatRow } from '../../../components/ui/kit';
+import { minutesText, splitAddress } from '../../../utils/format';
 import { distanceText } from '../../../utils/routes';
 import { useNextJob } from '../../../utils/followOn';
 import { acceptedChanges, extraMiles } from '../../../utils/destinationChange';
@@ -53,10 +54,14 @@ export default function RideCompletedScreen() {
     ]).start();
   }, [ride]);
 
+  // The shape of the screen while the trip loads, rather than a spinner.
   if (!ride) {
     return (
       <SafeAreaView style={styles.safe}>
-        <Loading />
+        <View style={styles.content}>
+          <Skeleton lines={3} style={styles.heroSkeleton} />
+          <SkeletonList count={2} lines={3} />
+        </View>
       </SafeAreaView>
     );
   }
@@ -74,7 +79,7 @@ export default function RideCompletedScreen() {
     fare.fullTotal === undefined && !ride.extendedTrip && fare.finalTotal === undefined;
   const amountText = pricingEarlyEnd ? '…' : money(earned, currency);
   const distance = ride.route?.distanceKm ? distanceText(ride.route.distanceKm) : null;
-  const duration = ride.route?.durationMinutes ? `${Math.ceil(ride.route.durationMinutes)} min` : null;
+  const duration = ride.route?.durationMinutes ? minutesText(ride.route.durationMinutes) : null;
 
   const show = (v) => money(Number(v) || 0, currency);
   const lines = [
@@ -136,7 +141,9 @@ export default function RideCompletedScreen() {
               <Ionicons name="checkmark" size={22} color={COLORS.midnight} />
             </View>
             <Text style={styles.heroLabel}>Trip complete</Text>
-            <Text style={styles.heroAmount}>{amountText}</Text>
+            <Text style={styles.heroAmount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+              {amountText}
+            </Text>
             <Text style={styles.heroSub}>
               {pricingEarlyEnd
                 ? 'Working out the fare so far'
@@ -219,8 +226,8 @@ export default function RideCompletedScreen() {
           <Card style={{ marginTop: SPACE[3] }}>
             {lines.map(([label, value]) => (
               <View key={label} style={styles.lineRow}>
-                <Text style={[TYPE.body, { color: COLORS.inkSoft }]}>{label}</Text>
-                <Text style={TYPE.callout}>{value}</Text>
+                <Text style={[TYPE.body, styles.lineLabel]}>{label}</Text>
+                <Text style={[TYPE.callout, styles.lineValue]}>{value}</Text>
               </View>
             ))}
             <View style={[styles.lineRow, styles.totalRow]}>
@@ -231,8 +238,8 @@ export default function RideCompletedScreen() {
             {driverFeeOn(ride) > 0 && !pricingEarlyEnd ? (
               <>
                 <View style={styles.lineRow}>
-                  <Text style={[TYPE.body, { color: COLORS.inkSoft }]}>Platform fee</Text>
-                  <Text style={TYPE.callout}>-{money(driverFeeOn(ride), currency)}</Text>
+                  <Text style={[TYPE.body, styles.lineLabel]}>Platform fee</Text>
+                  <Text style={[TYPE.callout, styles.lineValue]}>-{money(driverFeeOn(ride), currency)}</Text>
                 </View>
                 <View style={[styles.lineRow, styles.totalRow]}>
                   <Text style={styles.totalLabel}>You get</Text>
@@ -251,7 +258,7 @@ export default function RideCompletedScreen() {
 
         {nextJob ? (
           <Button
-            title={`Go to next pickup: ${String(nextJob.pickupLocation?.address || '').split(',')[0] || 'next job'}`}
+            title={`Go to next pickup: ${splitAddress(nextJob.pickupLocation?.address).place || 'next job'}`}
             icon="arrow-redo"
             variant="accent"
             style={{ marginTop: SPACE[5] }}
@@ -282,18 +289,23 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.surface },
   content: { padding: SPACE[5], paddingBottom: SPACE[10] },
   hero: { marginTop: SPACE[2], padding: SPACE[6], ...SHADOW.float },
+  heroSkeleton: { marginTop: SPACE[2], marginBottom: SPACE[3], minHeight: 180 },
   heroBadge: {
     width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.lime,
     alignItems: 'center', justifyContent: 'center', marginBottom: SPACE[4],
   },
   heroLabel: { ...TYPE.label, color: COLORS.lime },
-  heroAmount: { ...TYPE.display, fontSize: 48, color: COLORS.white, marginTop: SPACE[2] },
+  heroAmount: { ...TYPE.display, fontSize: 48, color: COLORS.white, marginTop: SPACE[2], fontVariant: ['tabular-nums'] },
   heroSub: { ...TYPE.small, color: COLORS.onDark, marginTop: SPACE[2] },
   stats: {
     marginTop: SPACE[4], paddingTop: SPACE[4],
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.line,
   },
-  lineRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: SPACE[2] },
+  lineRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: SPACE[3], paddingVertical: SPACE[2] },
+  // Long labels ("Ended early, fare so far") wrap instead of pushing the
+  // amount off the card.
+  lineLabel: { flex: 1, color: COLORS.inkSoft },
+  lineValue: { flexShrink: 1, textAlign: 'right', fontVariant: ['tabular-nums'] },
   totalRow: {
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.line,
     marginTop: SPACE[2], paddingTop: SPACE[3],

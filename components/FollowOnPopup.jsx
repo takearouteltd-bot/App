@@ -15,7 +15,7 @@ import React, { useEffect, useRef } from 'react';
 import { Modal, StyleSheet, View } from 'react-native';
 import { Text } from './ui/Text';
 import FollowOnCard from './FollowOnCard';
-import { COLORS, RADIUS, SPACE } from './ui/kit';
+import { COLORS, RADIUS, SPACE, TYPE } from './ui/kit';
 import { useFollowOnOffer } from '../utils/followOn';
 import { dismissOfferAlerts } from '../utils/offerAlerts';
 
@@ -57,13 +57,13 @@ export default function FollowOnPopup({ driverId }) {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(2, 13, 31, 0.55)',
+    backgroundColor: COLORS.overlay,
     justifyContent: 'center',
     paddingHorizontal: SPACE[4],
   },
   box: {
     backgroundColor: COLORS.white,
-    borderRadius: RADIUS.lg || 20,
+    borderRadius: RADIUS.lg,
     padding: SPACE[4],
     shadowColor: '#000',
     shadowOpacity: 0.3,
@@ -73,12 +73,12 @@ const styles = StyleSheet.create({
   },
   banner: {
     backgroundColor: COLORS.lime,
-    borderRadius: 12,
+    borderRadius: RADIUS.sm,
     paddingVertical: SPACE[2],
     paddingHorizontal: SPACE[3],
     marginBottom: SPACE[3],
   },
   bannerTitle: { color: COLORS.midnight, fontWeight: '800', fontSize: 16, letterSpacing: 0.5 },
-  bannerText: { color: COLORS.midnight, fontWeight: '600', marginTop: 2 },
+  bannerText: { ...TYPE.small, color: COLORS.midnight, fontWeight: '600', marginTop: 2 },
   card: { marginBottom: 0, borderWidth: 0, padding: 0 },
 });

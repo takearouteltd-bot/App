@@ -26,6 +26,7 @@ import {
   StatRow,
   EmptyState,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 
 /* Invite friends (functions/referrals.js). The passenger's own code to
    share, their ride credit, and a box for a friend's code before their own
@@ -94,9 +95,11 @@ export default function InviteFriendsScreen() {
     setApplyError(null);
     try {
       await applyReferralCode(entered);
+      haptics.success();
       setApplied(true);
       setEntered('');
     } catch (e) {
+      haptics.error();
       setApplyError(e?.message || 'That code could not be used. Try again.');
     } finally {
       setApplying(false);
@@ -127,10 +130,13 @@ export default function InviteFriendsScreen() {
 
       <Card tone="dark" style={styles.codeCard}>
         <Text style={styles.codeLabel}>Your invite code</Text>
-        <Text style={styles.code} selectable>
-          {code || (codeError ? '—' : '…')}
-        </Text>
-        {codeError ? <Text style={styles.codeNote}>{codeError}</Text> : null}
+        {codeError ? (
+          <Text style={styles.codeNote}>{codeError} Open this screen again to retry.</Text>
+        ) : (
+          <Text style={styles.code} selectable numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+            {code || '…'}
+          </Text>
+        )}
         <Button title="Share your code" variant="accent" icon="share-social-outline" onPress={share} disabled={!code} style={{ marginTop: SPACE[4] }} />
       </Card>
 
@@ -138,8 +144,8 @@ export default function InviteFriendsScreen() {
         style={{ marginTop: SPACE[5] }}
         items={[
           { value: money(balance), label: 'ride credit' },
-          { value: Number(profile?.invited) || 0, label: 'friends joined' },
-          { value: Number(profile?.rewarded) || 0, label: 'took a trip' },
+          { value: String(Number(profile?.invited) || 0), label: 'friends joined' },
+          { value: String(Number(profile?.rewarded) || 0), label: 'took a trip' },
         ]}
       />
       {balance > 0 ? (
@@ -166,6 +172,7 @@ export default function InviteFriendsScreen() {
         <Section title="Have a friend's code?">
           <Field
             placeholder="Enter invite code"
+            accessibilityLabel="Your friend's invite code"
             value={entered}
             onChangeText={(t) => {
               setEntered(t);
@@ -199,7 +206,7 @@ export default function InviteFriendsScreen() {
 
 const styles = StyleSheet.create({
   codeCard: { marginTop: SPACE[4], alignItems: 'stretch' },
-  codeLabel: { color: '#AEB5C4', fontSize: 13, fontWeight: '600' },
+  codeLabel: { ...TYPE.small, color: COLORS.onDark, fontWeight: '600' },
   code: { color: COLORS.lime, fontSize: 34, fontWeight: '800', letterSpacing: 4, marginTop: SPACE[2] },
-  codeNote: { color: '#AEB5C4', fontSize: 13, marginTop: SPACE[2] },
+  codeNote: { ...TYPE.small, color: COLORS.onDark, marginTop: SPACE[2] },
 });

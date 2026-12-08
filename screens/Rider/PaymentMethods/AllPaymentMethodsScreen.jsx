@@ -22,16 +22,19 @@ import {
   Card,
   Button,
   EmptyState,
-  Loading,
+  SkeletonList,
   ScreenHeader,
   StatusPill,
+  FadeIn,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 
 export default function AllPaymentMethodsScreen({ navigation }) {
   const [cards, setCards] = useState([]);
   const [defaultId, setDefaultId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState(null);
+  const [failed, setFailed] = useState(false);
 
   const user = getAuth().currentUser;
 
@@ -45,10 +48,12 @@ export default function AllPaymentMethodsScreen({ navigation }) {
       collection(db, 'riders', user.uid, 'cards'),
       (snapshot) => {
         setCards(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setFailed(false);
         setLoading(false);
       },
       (error) => {
         console.log('Error loading cards:', error);
+        setFailed(true);
         setLoading(false);
       }
     );
@@ -90,7 +95,8 @@ export default function AllPaymentMethodsScreen({ navigation }) {
       );
     } catch (error) {
       console.log(error);
-      Alert.alert('Could not set default', 'Please try again.');
+      haptics.error();
+      Alert.alert('Could not set default', 'Your default card has not changed. Check your connection and try again.');
     } finally {
       setBusyId(null);
     }
@@ -136,7 +142,8 @@ export default function AllPaymentMethodsScreen({ navigation }) {
             }
           } catch (error) {
             console.log('Delete card error:', error);
-            Alert.alert('Could not remove', error.message || 'Please try again.');
+            haptics.error();
+            Alert.alert('Could not remove', error.message || 'Check your connection and try again.');
           } finally {
             setBusyId(null);
           }
@@ -151,15 +158,16 @@ export default function AllPaymentMethodsScreen({ navigation }) {
     const brand = item.brand ? item.brand.replace(/^./, (c) => c.toUpperCase()) : 'Card';
 
     return (
+      <FadeIn>
       <Card style={[styles.card, isDefault && styles.cardDefault]}>
         <View style={styles.top}>
           <View style={styles.brandRow}>
             <View style={[styles.brandIcon, isDefault && { backgroundColor: COLORS.midnight }]}>
               <Ionicons name="card" size={20} color={isDefault ? COLORS.lime : COLORS.midnight} />
             </View>
-            <View>
-              <Text style={styles.brand}>{brand}</Text>
-              <Text style={styles.number}>···· {item.last4}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.brand} numberOfLines={1}>{brand}</Text>
+              <Text style={styles.number} accessibilityLabel={`Ending ${item.last4}`}>···· {item.last4}</Text>
             </View>
           </View>
           {isDefault ? <StatusPill status="approved" label="Default" /> : null}
@@ -174,6 +182,7 @@ export default function AllPaymentMethodsScreen({ navigation }) {
           {!isDefault ? (
             <Button
               title="Set as default"
+              accessibilityLabel={`Set ${brand} ending ${item.last4} as default`}
               variant="secondary"
               size="small"
               loading={busy}
@@ -185,6 +194,7 @@ export default function AllPaymentMethodsScreen({ navigation }) {
           )}
           <Button
             title="Remove"
+            accessibilityLabel={`Remove ${brand} ending ${item.last4}`}
             variant="ghost"
             size="small"
             disabled={busy}
@@ -192,13 +202,14 @@ export default function AllPaymentMethodsScreen({ navigation }) {
           />
         </View>
       </Card>
+      </FadeIn>
     );
   };
 
   if (loading) {
     return (
-      <Screen scroll={false}>
-        <Loading />
+      <Screen>
+        <SkeletonList count={2} lines={3} />
       </Screen>
     );
   }
@@ -221,14 +232,22 @@ export default function AllPaymentMethodsScreen({ navigation }) {
         }
         renderItem={renderCard}
         ListEmptyComponent={
-          <EmptyState
-            icon="card-outline"
-            title="No cards yet"
-            body="Add a card so you can book a ride."
-            action={
-              <Button title="Add a card" onPress={() => navigation.navigate('AddPaymentMethod')} />
-            }
-          />
+          failed ? (
+            <EmptyState
+              icon="cloud-offline-outline"
+              title="Your cards could not load"
+              body="Check your connection, then open this screen again."
+            />
+          ) : (
+            <EmptyState
+              icon="card-outline"
+              title="No cards yet"
+              body="Add a card so you can book a ride."
+              action={
+                <Button title="Add a card" onPress={() => navigation.navigate('AddPaymentMethod')} />
+              }
+            />
+          )
         }
         ListFooterComponent={
           cards.length ? (

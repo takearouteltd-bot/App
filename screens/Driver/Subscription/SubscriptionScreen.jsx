@@ -21,8 +21,9 @@ import {
   Section,
   StatusPill,
   ScreenHeader,
-  Loading,
+  SkeletonList,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 
 /* Membership: weekly or monthly plan, auto-renew, recent purchases. Prices
    come from the admin dashboard (Settings, Driver subscription); the server
@@ -79,10 +80,12 @@ export default function SubscriptionScreen() {
       if (res.data?.reason === 'nothing_due') {
         Alert.alert('Nothing to pay', 'Nothing to pay right now.');
       } else {
+        haptics.success();
         Alert.alert('Membership paid', `${money(res.data?.amount ?? price)} was charged to your card.`);
       }
     } catch (error) {
-      Alert.alert('Payment did not go through', error.message || 'Please try again.');
+      haptics.error();
+      Alert.alert('Payment did not go through', error.message || 'Nothing was charged. Check your connection and try again.');
     } finally {
       setPaying(false);
     }
@@ -125,6 +128,7 @@ export default function SubscriptionScreen() {
       // What was actually taken or is owed: a re-activated suspended driver
       // keeps their debt, which can differ from the plan's price.
       const amount = money(data?.amount ?? planPrice(appConfig, pick));
+      if (data?.paid) haptics.success();
       Alert.alert(
         data?.alreadyActive || data?.paid
           ? 'Membership active'
@@ -152,7 +156,8 @@ export default function SubscriptionScreen() {
       // screen in another tab's stack throws.
     } catch (err) {
       console.log('Activation error:', err);
-      Alert.alert('Could not activate', err.message || 'Please try again.');
+      haptics.error();
+      Alert.alert('Could not activate', err.message || 'Check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -163,6 +168,7 @@ export default function SubscriptionScreen() {
     try {
       await updateMembership({ [what]: value });
     } catch (err) {
+      haptics.error();
       Alert.alert('Not changed', err.message || 'Check your connection and try again.');
     } finally {
       setSaving(null);
@@ -203,8 +209,8 @@ export default function SubscriptionScreen() {
 
   if (checking) {
     return (
-      <Screen scroll={false}>
-        <Loading />
+      <Screen>
+        <SkeletonList count={3} lines={3} />
       </Screen>
     );
   }
@@ -268,10 +274,10 @@ export default function SubscriptionScreen() {
         <ScreenHeader title="Membership" />
         <Card tone="dark" style={styles.hero}>
           <View style={styles.heroTop}>
-            <Text style={styles.heroPlan}>Driver membership</Text>
+            <Text style={styles.heroPlan} numberOfLines={1}>Driver membership</Text>
             <StatusPill status="approved" label="Active" />
           </View>
-          <Text style={[styles.heroPrice, { fontSize: 28 }]}>
+          <Text style={styles.heroPriceWords}>
             {subscription.grantReason === 'membership_off' ? 'Free for everyone' : 'Given by TakeARoute'}
           </Text>
           <Text style={styles.heroSub}>
@@ -292,10 +298,10 @@ export default function SubscriptionScreen() {
         <ScreenHeader title="Membership" />
         <Card tone="dark" style={styles.hero}>
           <View style={styles.heroTop}>
-            <Text style={styles.heroPlan}>Driver membership</Text>
+            <Text style={styles.heroPlan} numberOfLines={1}>Driver membership</Text>
             <StatusPill status="approved" label="Active" />
           </View>
-          <Text style={[styles.heroPrice, { fontSize: 28 }]}>Paid by your fleet</Text>
+          <Text style={styles.heroPriceWords}>Paid by your fleet</Text>
           <Text style={styles.heroSub}>{subscription.fleetName || 'Your fleet'} pays your membership while you drive for them.</Text>
         </Card>
         {history}
@@ -311,10 +317,10 @@ export default function SubscriptionScreen() {
 
         <Card tone="dark" style={styles.hero}>
           <View style={styles.heroTop}>
-            <Text style={styles.heroPlan}>{planName(tier)}</Text>
+            <Text style={styles.heroPlan} numberOfLines={1}>{planName(tier)}</Text>
             <StatusPill status="expired" label="Paused" />
           </View>
-          <Text style={styles.heroPrice}>{money(owed)}</Text>
+          <Text style={styles.heroPrice} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{money(owed)}</Text>
           <Text style={styles.heroSub}>unpaid</Text>
         </Card>
 
@@ -345,10 +351,10 @@ export default function SubscriptionScreen() {
 
         <Card tone="dark" style={styles.hero}>
           <View style={styles.heroTop}>
-            <Text style={styles.heroPlan}>{planName(pick)}</Text>
+            <Text style={styles.heroPlan} numberOfLines={1}>{planName(pick)}</Text>
             <StatusPill status="expired" label="Ended" />
           </View>
-          <Text style={styles.heroPrice}>{money(planPrice(appConfig, pick))}</Text>
+          <Text style={styles.heroPrice} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{money(planPrice(appConfig, pick))}</Text>
           <Text style={styles.heroSub}>{perPeriod(pick)}</Text>
         </Card>
 
@@ -386,7 +392,7 @@ export default function SubscriptionScreen() {
 
         <Card tone="dark" style={styles.hero}>
           <View style={styles.heroTop}>
-            <Text style={styles.heroPlan}>{planName(tier)}</Text>
+            <Text style={styles.heroPlan} numberOfLines={1}>{planName(tier)}</Text>
             {status === 'past_due' || firstMonthOwed ? (
               <StatusPill status="expiring" label="Payment due" />
             ) : !autoRenew ? (
@@ -395,7 +401,7 @@ export default function SubscriptionScreen() {
               <StatusPill status="approved" label="Active" />
             )}
           </View>
-          <Text style={styles.heroPrice}>{money(price)}</Text>
+          <Text style={styles.heroPrice} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{money(price)}</Text>
           <Text style={styles.heroSub}>{`${perPeriod(tier)}, ${companyDriver ? 'charged to your card' : 'taken from your earnings'}`}</Text>
           <View style={styles.heroRenewal}>
             <Text style={styles.heroRenewalLabel}>{autoRenew ? 'Next payment' : 'Ends on'}</Text>
@@ -513,8 +519,8 @@ export default function SubscriptionScreen() {
       />
 
       <Card tone="dark" style={styles.hero}>
-        <Text style={styles.heroPlan}>{planName(pick)}</Text>
-        <Text style={styles.heroPrice}>{money(pickPrice)}</Text>
+        <Text style={styles.heroPlan} numberOfLines={1}>{planName(pick)}</Text>
+        <Text style={styles.heroPrice} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{money(pickPrice)}</Text>
         <Text style={styles.heroSub}>{perPeriod(pick)}</Text>
       </Card>
 
@@ -582,9 +588,10 @@ export default function SubscriptionScreen() {
 const styles = StyleSheet.create({
   hero: { marginTop: SPACE[5] },
   heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACE[3] },
-  heroPlan: { ...TYPE.label, color: COLORS.lime },
+  heroPlan: { ...TYPE.label, color: COLORS.lime, flexShrink: 1 },
   heroPrice: { ...TYPE.display, color: COLORS.white, marginTop: SPACE[2] },
-  heroSub: { ...TYPE.small, color: COLORS.onDark, marginTop: 2 },
+  heroPriceWords: { ...TYPE.title, color: COLORS.white, marginTop: SPACE[2] },
+  heroSub: { ...TYPE.small, color: COLORS.onDark, marginTop: SPACE[1] },
   heroRenewal: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     marginTop: SPACE[5], paddingTop: SPACE[4],

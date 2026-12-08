@@ -383,6 +383,7 @@ export default function HomeScreen() {
           style={styles.locationPill}
           onPress={openPicker}
           activeOpacity={0.85}
+          hitSlop={{ top: 6, bottom: 6 }}
           accessibilityRole="button"
           accessibilityLabel="Change your pickup point"
         >
@@ -421,6 +422,8 @@ export default function HomeScreen() {
               <TouchableOpacity
                 activeOpacity={0.85}
                 style={styles.activeRide}
+                accessibilityRole="button"
+                accessibilityLabel={`${ride.title}. ${ride.detail}`}
                 onPress={() =>
                   navigation.navigate(
                     activeRide.status === 'searching'
@@ -436,8 +439,8 @@ export default function HomeScreen() {
                   <View style={styles.activePulse} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.activeTitle}>{ride.title}</Text>
-                  <Text style={styles.activeDetail}>{ride.detail}</Text>
+                  <Text style={styles.activeTitle} numberOfLines={1}>{ride.title}</Text>
+                  <Text style={styles.activeDetail} numberOfLines={2}>{ride.detail}</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={20} color={COLORS.onDark} />
               </TouchableOpacity>
@@ -450,6 +453,7 @@ export default function HomeScreen() {
                 style={styles.bookedRow}
                 onPress={() => navigation.navigate('BookedRides')}
                 accessibilityRole="button"
+                accessibilityLabel={`${booked.length === 1 ? 'One ride' : `${booked.length} rides`} booked ahead. Next ${ukWhen(booked[0].at)}. Open booked rides`}
               >
                 <Ionicons name="calendar-outline" size={18} color={COLORS.midnight} />
                 <Text style={styles.bookedText} numberOfLines={1}>
@@ -498,7 +502,7 @@ export default function HomeScreen() {
               accessibilityRole="button"
             >
               <Ionicons name="pin-outline" size={18} color={COLORS.midnight} />
-              <Text style={styles.pinRowText}>
+              <Text style={styles.pinRowText} numberOfLines={1}>
                 {pinnedPickup ? 'Change your pickup pin' : 'Set pickup on the map'}
               </Text>
             </TouchableOpacity>
@@ -515,7 +519,7 @@ export default function HomeScreen() {
             accessibilityRole="button"
           >
             <Ionicons name="people-outline" size={18} color={COLORS.midnight} />
-            <Text style={styles.pinRowText}>Book for someone else</Text>
+            <Text style={styles.pinRowText} numberOfLines={1}>Book for someone else</Text>
             <Ionicons name="chevron-forward" size={16} color={COLORS.muted} />
           </TouchableOpacity>
 
@@ -597,10 +601,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACE[4], paddingVertical: SPACE[3],
     marginBottom: SPACE[4],
   },
-  bookedText: { flex: 1, fontSize: 14, fontWeight: '700', color: COLORS.midnight },
+  bookedText: { flex: 1, ...TYPE.small, fontWeight: '700', color: COLORS.midnight },
   activePulseWrap: { width: 22, alignItems: 'center', justifyContent: 'center' },
   activePulse: { width: 10, height: 10, borderRadius: 5, backgroundColor: COLORS.lime },
-  activeTitle: { fontSize: 16, fontWeight: '800', color: COLORS.white },
+  activeTitle: { ...TYPE.subhead, fontWeight: '800', color: COLORS.white },
   activeDetail: { ...TYPE.small, color: COLORS.onDark, marginTop: 2 },
 
   search: {

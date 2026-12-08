@@ -9,10 +9,11 @@ import { StyleSheet, View } from 'react-native';
 import { Text } from './ui/Text';
 import { COLORS, TYPE, SPACE, RADIUS, Avatar, Button } from './ui/kit';
 import { confirmMaskedCall } from '../utils/calling';
+import { personName } from '../utils/format';
 
 export default function PhoneCustomerCard({ ride, rideId, compact }) {
   const customer = ride?.customer || {};
-  const name = customer.name || 'Customer';
+  const name = personName(customer.name) || 'Customer';
   const id = rideId || ride?.id;
   return (
     <View style={[styles.card, compact && styles.compact]}>
@@ -31,12 +32,15 @@ export default function PhoneCustomerCard({ ride, rideId, compact }) {
             icon="call-outline"
             title="Call"
             onPress={() => confirmMaskedCall(id, 'the customer')}
+            accessibilityLabel={`Call ${name}`}
           />
         ) : null}
       </View>
       {ride?.notes ? (
         <View style={styles.notes}>
-          <Text style={styles.notesText}>{ride.notes}</Text>
+          {/* On the drop-off panel the notes were read in full at the pickup;
+              a long note must not push the trip buttons off screen. */}
+          <Text style={styles.notesText} numberOfLines={compact ? 3 : undefined}>{ride.notes}</Text>
         </View>
       ) : null}
     </View>
@@ -48,5 +52,5 @@ const styles = StyleSheet.create({
   compact: { marginTop: SPACE[2] },
   row: { flexDirection: 'row', alignItems: 'center', gap: SPACE[3] },
   notes: { backgroundColor: COLORS.surface, borderRadius: RADIUS.md, padding: SPACE[3] },
-  notesText: { color: COLORS.ink, fontSize: 14 },
+  notesText: { ...TYPE.small, color: COLORS.ink },
 });

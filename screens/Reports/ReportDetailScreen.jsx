@@ -19,8 +19,9 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../../config/firebase';
 import {
-  COLORS, TYPE, SPACE, RADIUS, SHADOW, ScreenHeader, Card, Loading, formatWhen,
+  COLORS, TYPE, SPACE, RADIUS, SHADOW, ScreenHeader, Card, SkeletonList, FadeIn, formatWhen,
 } from '../../components/ui/kit';
+import { haptics } from '../../utils/haptics';
 
 const STEPS = [
   { key: 'open', label: 'Received' },
@@ -60,6 +61,7 @@ export default function ReportDetailScreen({ navigation, route }) {
   const send = async () => {
     const body = text.trim();
     if (!body) return;
+    haptics.tap();
     setSending(true);
     try {
       await addDoc(collection(db, 'reports', reportId, 'messages'), {
@@ -78,6 +80,7 @@ export default function ReportDetailScreen({ navigation, route }) {
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
     } catch (error) {
       console.log('Reply error:', error);
+      haptics.error();
       Alert.alert('Message not sent', 'Check your connection and try again.');
     } finally {
       setSending(false);
@@ -87,7 +90,9 @@ export default function ReportDetailScreen({ navigation, route }) {
   if (!report) {
     return (
       <SafeAreaView style={styles.safe}>
-        <Loading />
+        <View style={styles.content}>
+          <SkeletonList count={3} lines={3} />
+        </View>
       </SafeAreaView>
     );
   }
@@ -158,14 +163,14 @@ export default function ReportDetailScreen({ navigation, route }) {
             messages.map((m) => {
               const mine = m.senderRole !== 'admin';
               return (
-                <View key={m.id} style={[styles.bubbleWrap, mine ? { alignItems: 'flex-end' } : { alignItems: 'flex-start' }]}>
+                <FadeIn key={m.id} style={[styles.bubbleWrap, mine ? { alignItems: 'flex-end' } : { alignItems: 'flex-start' }]}>
                   <View style={[styles.bubble, mine ? styles.mine : styles.theirs]}>
                     <Text style={[TYPE.body, mine && { color: COLORS.white }]}>{m.text}</Text>
                   </View>
                   <Text style={styles.bubbleMeta}>
                     {mine ? 'You' : m.fromFleet ? (m.senderName || 'Your taxi firm') : 'TakeARoute support'}, {formatWhen(m.createdAt)}
                   </Text>
-                </View>
+                </FadeIn>
               );
             })
           )}
@@ -182,6 +187,7 @@ export default function ReportDetailScreen({ navigation, route }) {
               <TextInput
                 style={styles.input}
                 placeholder="Write a message to support"
+                accessibilityLabel="Message to support"
                 placeholderTextColor={COLORS.faint}
                 selectionColor={COLORS.midnight}
                 value={text}
@@ -193,8 +199,10 @@ export default function ReportDetailScreen({ navigation, route }) {
               style={[styles.sendBtn, !text.trim() && styles.sendBtnDisabled]}
               onPress={send}
               disabled={!text.trim() || sending}
+              hitSlop={4}
               accessibilityRole="button"
-              accessibilityLabel="Send"
+              accessibilityLabel="Send message"
+              accessibilityState={{ disabled: !text.trim() || sending, busy: sending }}
             >
               {sending ? (
                 <ActivityIndicator color={COLORS.lime} />

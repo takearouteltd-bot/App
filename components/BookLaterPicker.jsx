@@ -58,7 +58,12 @@ export default function BookLaterPicker({ visible, settings, value, onPick, onNo
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} />
+      <Pressable
+        style={styles.backdrop}
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel="Close without changing the pickup time"
+      />
       <Sheet>
         <Text style={TYPE.heading}>When should we pick you up?</Text>
         <Text style={[TYPE.small, { marginTop: SPACE[1] }]}>

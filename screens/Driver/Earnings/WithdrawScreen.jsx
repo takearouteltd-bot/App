@@ -21,8 +21,10 @@ import {
   Divider,
   Footer,
   ScreenHeader,
-  Loading,
+  SkeletonList,
+  FadeIn,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 
 const SUPPORT_EMAIL = 'support@takearoute.ltd';
 const emailSupport = () =>
@@ -122,6 +124,7 @@ export default function WithdrawScreen() {
       const requestPayout = httpsCallable(functions, 'requestDriverPayout');
       const result = await requestPayout({ driverId, amount: availableBalance });
 
+      haptics.success();
       navigation.replace('WithdrawSuccess', {
         payoutId: result.data?.payoutId || null,
         amount: result.data?.amount ?? availableBalance,
@@ -133,15 +136,16 @@ export default function WithdrawScreen() {
       });
     } catch (error) {
       console.error('Withdrawal failed:', error);
-      Alert.alert('Could not request', error.message || 'Please try again.');
+      haptics.error();
+      Alert.alert('Withdrawal not requested', error.message || 'Check your connection and try again.');
       setRequesting(false);
     }
   };
 
   if (loading) {
     return (
-      <Screen scroll={false}>
-        <Loading />
+      <Screen>
+        <SkeletonList count={3} lines={3} />
       </Screen>
     );
   }
@@ -151,9 +155,10 @@ export default function WithdrawScreen() {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <ScreenHeader title="Withdraw" onBack={() => navigation.goBack()} />
 
+        <FadeIn>
         <Card tone="dark" style={styles.hero}>
           <Text style={styles.heroLabel}>Available balance</Text>
-          <Text style={styles.heroValue}>{money(availableBalance)}</Text>
+          <Text style={styles.heroValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{money(availableBalance)}</Text>
           {wallet?.totalEarned ? (
             <Text style={styles.heroSub}>{money(wallet.totalEarned)} earned in total</Text>
           ) : null}
@@ -175,7 +180,7 @@ export default function WithdrawScreen() {
               tone="danger"
               title="No bank details on file"
               body={`We cannot pay you out until your bank details are added. Email ${SUPPORT_EMAIL} and we will set them up for you.`}
-              action={<Button size="small" title="Email support" onPress={emailSupport} />}
+              action={<Button size="small" title="Email support" icon="mail-outline" onPress={emailSupport} />}
             />
           </View>
         ) : (
@@ -233,6 +238,7 @@ export default function WithdrawScreen() {
             />
           </View>
         ) : null}
+        </FadeIn>
       </ScrollView>
 
       <Footer>

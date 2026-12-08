@@ -38,6 +38,7 @@ import {
   RouteLine,
   Loading,
   MapUnavailable,
+  FadeIn,
   isCoord,
   validCoords,
   regionCovering,
@@ -45,6 +46,7 @@ import {
 import { cancellationFeeFor, noShowFeeFor } from '../../utils/cancellation';
 import { money } from '../../utils/appConfig';
 import { PASSENGER_MAP_STYLE } from '../../utils/passengerMapStyle';
+import { haptics } from '../../utils/haptics';
 
 
 const STATUS = {
@@ -71,6 +73,8 @@ export default function RideTrackingScreen() {
   const [sheetHeight, setSheetHeight] = useState(380);
 
   const hasNavigatedToProgress = useRef(false);
+  // The ride status last seen from the server, for the "arrived" buzz.
+  const lastStatus = useRef(null);
   // One driver listener at a time. Previously a new one was opened on every
   // ride update and never closed.
   const driverUnsubRef = useRef(null);
@@ -119,6 +123,15 @@ export default function RideTrackingScreen() {
       // and would bounce the passenger back to "searching" by mistake.
       if (snap.metadata.fromCache) return;
 
+      // A buzz once when the driver reaches the pickup while this screen is
+      // open: only on the change to "arrived", never on opening the screen
+      // with the driver already there, nor on later updates.
+      const prevStatus = lastStatus.current;
+      lastStatus.current = data.status;
+      if (data.status === 'arrived' && prevStatus && prevStatus !== 'arrived') {
+        haptics.success();
+      }
+
       if (data.status === 'ongoing') {
         hasNavigatedToProgress.current = true;
         navigation.replace('RideInProgress', { rideId });
@@ -130,6 +143,7 @@ export default function RideTrackingScreen() {
       if (data.status === 'searching') {
         hasNavigatedToProgress.current = true;
         if (data.paymentStatus !== 'auth_failed') {
+          haptics.warning();
           Alert.alert(
             'Finding you another driver',
             'Your driver had to cancel. We are looking for a new one now.'
@@ -163,6 +177,7 @@ export default function RideTrackingScreen() {
               (data.paymentIntentId
                 ? noShowFeeFor({ ...data, status: 'arrived' }, data.cancelledAt?.toMillis?.() || Date.now())
                 : 0);
+          haptics.warning();
           Alert.alert(
             noShow ? 'Ride ended: no-show' : 'Ride cancelled',
             !noShow
@@ -266,7 +281,8 @@ export default function RideTrackingScreen() {
             }
           } catch (error) {
             console.log('Error cancelling ride:', error);
-            Alert.alert('Could not cancel', 'Please try again.');
+            haptics.error();
+            Alert.alert('Could not cancel', 'Your ride has not been cancelled. Check your connection and try again.');
           }
         },
       },
@@ -433,7 +449,9 @@ export default function RideTrackingScreen() {
           </View>
         ) : null}
 
+        {/* The driver's details ease in when they arrive instead of popping. */}
         {driverData ? (
+          <FadeIn>
           <Card style={styles.driverCard}>
             <DriverPhotoPlate driver={driverData} size={52} badge={<PresenceDot online />} />
 
@@ -447,7 +465,7 @@ export default function RideTrackingScreen() {
                     'Vehicle'}
                 </Text>
                 {rating ? (
-                  <View style={styles.rating}>
+                  <View style={styles.rating} accessible accessibilityLabel={`Rated ${rating} out of 5`}>
                     <Ionicons name="star" size={13} color={COLORS.star} />
                     <Text style={styles.ratingText}>{rating}</Text>
                   </View>
@@ -455,6 +473,7 @@ export default function RideTrackingScreen() {
               </View>
             </View>
           </Card>
+          </FadeIn>
         ) : null}
 
         {driverData ? (
@@ -494,6 +513,7 @@ export default function RideTrackingScreen() {
             onPress={handleCancelRide}
             activeOpacity={0.8}
             accessibilityRole="button"
+            accessibilityLabel="Cancel ride"
           >
             <Text style={styles.cancelText}>Cancel ride</Text>
           </TouchableOpacity>

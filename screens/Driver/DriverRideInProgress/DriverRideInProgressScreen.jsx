@@ -10,6 +10,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { Text } from '../../../components/ui/Text';
+import { haptics } from '../../../utils/haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Alert } from '../../../components/ui/alert';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
@@ -34,7 +35,7 @@ import { confirmMaskedCall } from '../../../utils/calling';
 import { useWaitingClock } from '../../../utils/useWaitingClock';
 import {
   COLORS, TYPE, SPACE, RADIUS, SHADOW,
-  Avatar, Banner, Button, RouteLine, Loading, StatRow, isCoord, validCoords,
+  Avatar, Banner, Button, FadeIn, RouteLine, Loading, StatRow, isCoord, validCoords,
 } from '../../../components/ui/kit';
 import { whenSaved } from '../../../utils/slowSave';
 import { distanceText } from '../../../utils/routes';
@@ -247,9 +248,11 @@ export default function DriverRideInProgressScreen() {
           ? { arrivedAwayFromPickupM: Math.round(awayM) }
           : {}),
       }));
+      haptics.success();
     } catch (error) {
       console.error('Error updating status:', error);
-      Alert.alert('Could not update', 'Please try again.');
+      haptics.error();
+      Alert.alert('Could not mark you as arrived', 'Check your connection and try again.');
     } finally {
       setLoadingAction(false);
     }
@@ -280,13 +283,15 @@ export default function DriverRideInProgressScreen() {
         status: 'ongoing',
         startedAt: serverTimestamp(),
       }));
+      haptics.success();
       if (!hasLeftScreen.current) {
         hasLeftScreen.current = true;
         navigation.replace('RideToDropoff', { rideId });
       }
     } catch (error) {
       console.error('Error starting ride:', error);
-      Alert.alert('Could not start', 'Please try again.');
+      haptics.error();
+      Alert.alert('Could not start the ride', 'Check your connection and try again.');
       setLoadingAction(false);
     }
   }, [rideId, navigation]);
@@ -331,7 +336,8 @@ export default function DriverRideInProgressScreen() {
           } catch (error) {
             hasLeftScreen.current = false;
             console.error('Error cancelling job:', error);
-            Alert.alert('Could not cancel', 'Please try again.');
+            haptics.error();
+            Alert.alert('Could not cancel the job', 'Check your connection and try again.');
             setLoadingAction(false);
           }
         },
@@ -386,7 +392,8 @@ export default function DriverRideInProgressScreen() {
             } catch (error) {
               hasLeftScreen.current = false;
               console.error('Error cancelling ride:', error);
-              Alert.alert('Could not cancel', 'Please try again.');
+              haptics.error();
+              Alert.alert('Could not cancel the ride', 'Check your connection and try again.');
               setLoadingAction(false);
             }
           },
@@ -517,7 +524,7 @@ export default function DriverRideInProgressScreen() {
 
         <View style={styles.headRow}>
           <View style={{ flex: 1 }}>
-            <Text style={TYPE.heading}>{arrived ? 'At the pickup' : 'Heading to pickup'}</Text>
+            <Text style={TYPE.heading} numberOfLines={1}>{arrived ? 'At the pickup' : 'Heading to pickup'}</Text>
             {waiting ? (
               <Text
                 style={[styles.waiting, { color: waiting.inFreeTime ? COLORS.limeInk : COLORS.amber }]}
@@ -530,7 +537,7 @@ export default function DriverRideInProgressScreen() {
               </Text>
             )}
           </View>
-          <Text style={TYPE.figure}>
+          <Text style={TYPE.figure} numberOfLines={1}>
             {currencySymbol()}
             {Number(fare?.total || 0).toFixed(2)}
           </Text>
@@ -553,17 +560,19 @@ export default function DriverRideInProgressScreen() {
             showsVerticalScrollIndicator={false}
           >
             {eta ? (
-              <StatRow
-                style={styles.stats}
-                items={[
-                  { value: `${eta} min`, label: 'To pickup' },
-                  distance ? { value: distanceText(Number(distance)), label: 'Distance' } : null,
-                ]}
-              />
+              <FadeIn>
+                <StatRow
+                  style={styles.stats}
+                  items={[
+                    { value: `${eta} min`, label: 'To pickup' },
+                    distance ? { value: distanceText(Number(distance)), label: 'Distance' } : null,
+                  ]}
+                />
+              </FadeIn>
             ) : null}
 
             {riderData ? (
-              <View style={styles.riderCard}>
+              <FadeIn style={styles.riderCard}>
                 <View style={styles.riderRow}>
                   <Avatar
                     uri={riderOnTrip(ride, riderData).photo}
@@ -616,7 +625,7 @@ export default function DriverRideInProgressScreen() {
                     }
                   />
                 </View>
-              </View>
+              </FadeIn>
             ) : null}
 
             {ride?.source === 'phone' ? <PhoneCustomerCard ride={ride} rideId={rideId} /> : null}
@@ -697,7 +706,7 @@ const styles = StyleSheet.create({
   handleBar: { width: 44, height: 5, borderRadius: 3, backgroundColor: COLORS.lineStrong },
 
   headRow: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACE[4], marginBottom: SPACE[4] },
-  waiting: { fontSize: 13, fontWeight: '700', marginTop: 2 },
+  waiting: { ...TYPE.small, fontWeight: '700', marginTop: 2 },
 
   stats: { marginTop: SPACE[5] },
 
@@ -708,7 +717,7 @@ const styles = StyleSheet.create({
   },
   riderRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE[3] },
   bookedNote: { ...TYPE.small, marginTop: SPACE[2], color: COLORS.midnight, fontWeight: '700' },
-  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE[1], marginTop: 2 },
   contact: { flexDirection: 'row', gap: SPACE[2] },
 
   journey: {

@@ -317,7 +317,7 @@ export function Divider({ style }) {
    SURFACES
 ====================================================================== */
 
-export function Card({ children, style, onPress, tone, flush }) {
+export function Card({ children, style, onPress, tone, flush, accessibilityLabel, accessibilityHint }) {
   const toneStyle =
     tone === 'warning' ? { backgroundColor: COLORS.amberSoft, borderColor: '#FCD34D' }
     : tone === 'danger' ? { backgroundColor: COLORS.redSoft, borderColor: '#FCA5A5' }
@@ -330,7 +330,15 @@ export function Card({ children, style, onPress, tone, flush }) {
   );
   if (!onPress) return body;
   return (
-    <TouchableOpacity activeOpacity={0.85} onPress={onPress}>
+    // A tappable card is a button to a screen reader; without a label it
+    // reads the card's text, which is usually right.
+    <TouchableOpacity
+      activeOpacity={0.85}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
+    >
       {body}
     </TouchableOpacity>
   );

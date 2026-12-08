@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import {
   SafeAreaView,
   ScrollView,
+  View,
   Linking,
   KeyboardAvoidingView,
   Platform,
@@ -13,7 +14,10 @@ import { Text } from '../../components/ui/Text';
 import { Alert } from '../../components/ui/alert';
 import { arrayRemove, deleteField, doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../../config/firebase';
-import { COLORS, TYPE, SPACE, ScreenHeader, Section, Card, RowGroup, Button, Field, Loading } from '../../components/ui/kit';
+import {
+  COLORS, TYPE, SPACE, ScreenHeader, Section, Card, RowGroup, Button, Field, Banner, SkeletonList, FadeIn,
+} from '../../components/ui/kit';
+import { haptics } from '../../utils/haptics';
 
 export default function EmergencyContactScreen({ navigation, route }) {
   const role = route?.params?.role || 'rider';
@@ -22,6 +26,7 @@ export default function EmergencyContactScreen({ navigation, route }) {
   const uid = auth.currentUser?.uid;
 
   const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [name, setName] = useState('');
   const [relationship, setRelationship] = useState('');
   const [phone, setPhone] = useState('');
@@ -44,7 +49,10 @@ export default function EmergencyContactScreen({ navigation, route }) {
           setPhone(c.phone || '');
         }
       })
-      .catch((error) => console.log('Could not load emergency contact:', error))
+      .catch((error) => {
+        console.log('Could not load emergency contact:', error);
+        setLoadFailed(true);
+      })
       .finally(() => setLoaded(true));
   }, [uid, collectionName]);
 
@@ -57,7 +65,8 @@ export default function EmergencyContactScreen({ navigation, route }) {
       );
       setBlocked((list) => list.filter((d) => d.id !== driverId));
     } catch (error) {
-      Alert.alert('Not saved', 'Please try again.');
+      haptics.error();
+      Alert.alert('Not saved', 'Check your connection and try again.');
     }
   };
 
@@ -83,10 +92,12 @@ export default function EmergencyContactScreen({ navigation, route }) {
         },
         { merge: true }
       );
+      haptics.success();
       Alert.alert('Saved', 'Your emergency contact is saved.');
       navigation.goBack();
     } catch (error) {
       console.log('Emergency contact save error:', error);
+      haptics.error();
       Alert.alert('Not saved', 'Check your connection and try again.');
     } finally {
       setSaving(false);
@@ -96,7 +107,9 @@ export default function EmergencyContactScreen({ navigation, route }) {
   if (!loaded) {
     return (
       <SafeAreaView style={styles.safe}>
-        <Loading />
+        <ScrollView contentContainerStyle={styles.content}>
+          <SkeletonList count={3} lines={3} />
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -111,6 +124,17 @@ export default function EmergencyContactScreen({ navigation, route }) {
             onBack={() => navigation.goBack()}
           />
 
+          {loadFailed ? (
+            <View style={{ marginTop: SPACE[4] }}>
+              <Banner
+                tone="warning"
+                title="Your saved details did not load"
+                body="Check your connection, then open this screen again. Saving now would replace any contact you saved before."
+              />
+            </View>
+          ) : null}
+
+          <FadeIn>
           <Section title="Get help now">
             <RowGroup
               items={[
@@ -173,11 +197,20 @@ export default function EmergencyContactScreen({ navigation, route }) {
                   iconColor: COLORS.muted,
                   title: d.name || 'Driver',
                   detail: d.registration || undefined,
-                  right: <Button title="Allow" variant="secondary" size="small" onPress={() => allowDriver(d.id)} />,
+                  right: (
+                    <Button
+                      title="Allow"
+                      variant="secondary"
+                      size="small"
+                      accessibilityLabel={`Allow ${d.name || 'this driver'} again`}
+                      onPress={() => allowDriver(d.id)}
+                    />
+                  ),
                 }))}
               />
             </Section>
           ) : null}
+          </FadeIn>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

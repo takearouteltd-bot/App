@@ -31,8 +31,10 @@ import {
   Chip,
   Field,
   EmptyState,
-  Loading,
+  SkeletonList,
+  FadeIn,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 
 const PLACE_TYPES = {
   home: { icon: "home", label: "Home" },
@@ -47,6 +49,7 @@ export default function SavedPlacesScreen() {
   const [places, setPlaces] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   // Edit modal state
   const [editModalVisible, setEditModalVisible] = useState(false);
@@ -75,10 +78,12 @@ export default function SavedPlacesScreen() {
           return (order[a.type] ?? 2) - (order[b.type] ?? 2);
         });
         setPlaces(placesList);
+        setFailed(false);
         setLoading(false);
       },
       (error) => {
         console.error("Snapshot error:", error);
+        setFailed(true);
         setLoading(false);
       }
     );
@@ -102,7 +107,7 @@ export default function SavedPlacesScreen() {
 
   const handleUpdatePlace = async () => {
     if (!editName.trim()) {
-      Alert.alert("Error", "Name cannot be empty");
+      Alert.alert("Name needed", "Give this place a name.");
       return;
     }
 
@@ -114,17 +119,19 @@ export default function SavedPlacesScreen() {
         type: editType,
         updatedAt: serverTimestamp(),
       });
+      haptics.success();
       setEditModalVisible(false);
     } catch (error) {
       console.error("Update error:", error);
-      Alert.alert("Error", "Failed to update place");
+      haptics.error();
+      Alert.alert("Not saved", "Your changes were not saved. Check your connection and try again.");
     } finally {
       setSaving(false);
     }
   };
 
   const handleDeletePlace = (place) => {
-    Alert.alert("Delete Place", `Remove "${place.name}"?`, [
+    Alert.alert("Delete this place?", `Remove "${place.name}" from your saved places?`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Delete",
@@ -134,7 +141,8 @@ export default function SavedPlacesScreen() {
             const placeDoc = doc(db, "riders", user.uid, "savedPlaces", place.id);
             await deleteDoc(placeDoc);
           } catch (error) {
-            Alert.alert("Error", "Failed to delete place");
+            haptics.error();
+            Alert.alert("Not deleted", "Check your connection and try again.");
           }
         },
       },
@@ -148,35 +156,44 @@ export default function SavedPlacesScreen() {
 
   if (loading) {
     return (
-      <Screen scroll={false}>
-        <Loading />
+      <Screen>
+        <SkeletonList count={3} lines={2} />
       </Screen>
     );
   }
 
   return (
     <Screen>
-        <ScreenHeader title="Saved Places" />
+        <ScreenHeader title="Saved places" />
 
         {(!hasHome || !hasWork) && (
           <View style={styles.quickAdd}>
             {!hasHome && (
-              <Button title="Add Home" icon="home-outline" variant="secondary" size="small" onPress={() => handleAddPlace("home")} />
+              <Button title="Add home" icon="home-outline" variant="secondary" size="small" onPress={() => handleAddPlace("home")} />
             )}
             {!hasWork && (
-              <Button title="Add Work" icon="briefcase-outline" variant="secondary" size="small" onPress={() => handleAddPlace("work")} />
+              <Button title="Add work" icon="briefcase-outline" variant="secondary" size="small" onPress={() => handleAddPlace("work")} />
             )}
           </View>
         )}
 
         <Section>
           {places.length === 0 ? (
-            <EmptyState
-              icon="location-outline"
-              title="No Saved Places"
-              body="Add your home, work, or frequent destinations for quick access when booking rides."
-            />
+            failed ? (
+              <EmptyState
+                icon="cloud-offline-outline"
+                title="Your places could not load"
+                body="Check your connection, then open this screen again."
+              />
+            ) : (
+              <EmptyState
+                icon="location-outline"
+                title="No saved places"
+                body="Save home, work or places you often go, so you can pick them in one tap when booking."
+              />
+            )
           ) : (
+            <FadeIn>
             <RowGroup
               items={places.map((place) => {
                 const style = getPlaceStyle(place.type);
@@ -201,10 +218,11 @@ export default function SavedPlacesScreen() {
                 };
               })}
             />
+            </FadeIn>
           )}
         </Section>
 
-        <Button title="Add a New Place" icon="add" style={{ marginTop: SPACE[5] }} onPress={() => handleAddPlace("other")} />
+        <Button title="Add a new place" icon="add" style={{ marginTop: SPACE[5] }} onPress={() => handleAddPlace("other")} />
 
       {/* Edit Modal */}
       <Modal
@@ -216,7 +234,7 @@ export default function SavedPlacesScreen() {
         <Screen contentStyle={{ paddingHorizontal: 0 }}>
           <ScreenHeader
             compact
-            title="Edit Place"
+            title="Edit place"
             onBack={() => setEditModalVisible(false)}
             right={<Button title="Save" size="small" onPress={handleUpdatePlace} loading={saving} disabled={saving} />}
           />
@@ -232,7 +250,7 @@ export default function SavedPlacesScreen() {
             </Card>
 
             <Field
-              label="Place Name"
+              label="Place name"
               left="bookmark-outline"
               value={editName}
               onChangeText={setEditName}
@@ -240,7 +258,7 @@ export default function SavedPlacesScreen() {
               style={{ marginTop: SPACE[5] }}
             />
 
-            <Text style={styles.fieldLabel}>Place Type</Text>
+            <Text style={styles.fieldLabel}>Place type</Text>
             <View style={styles.typeSelector}>
               {/* One Home and one Work, as when adding a place. */}
               {Object.entries(PLACE_TYPES)
@@ -271,6 +289,7 @@ const styles = StyleSheet.create({
     alignItems: "center", justifyContent: "center",
   },
   addressRow: { flexDirection: "row", alignItems: "flex-start", gap: SPACE[3] },
-  fieldLabel: { fontSize: 13, fontWeight: "700", color: COLORS.inkSoft, marginBottom: SPACE[2] },
+  // Matches the kit's Field label above it.
+  fieldLabel: { ...TYPE.small, fontWeight: "700", color: COLORS.inkSoft, marginBottom: SPACE[2] },
   typeSelector: { flexDirection: "row", gap: SPACE[2], flexWrap: "wrap" },
 });

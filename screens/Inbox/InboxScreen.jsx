@@ -13,7 +13,7 @@ import { collection, onSnapshot, query, where } from "firebase/firestore";
 import { auth, db } from "../../config/firebase";
 
 import {
-  COLORS, TYPE, SPACE, ScreenHeader, Card, StatusPill, EmptyState, Loading,
+  COLORS, TYPE, SPACE, ScreenHeader, Card, StatusPill, EmptyState, SkeletonList, FadeIn,
 } from "../../components/ui/kit";
 
 function toMillis(value) {
@@ -43,6 +43,9 @@ export default function InboxScreen() {
 
   const [groups, setGroups] = useState({ all: [], role: [], direct: [] });
   const [loading, setLoading] = useState(true);
+  // True when any of the three listeners failed, so an empty list can say
+  // it did not load rather than that there is nothing.
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!uid) {
@@ -78,6 +81,7 @@ export default function InboxScreen() {
           }
         },
         () => {
+          setFailed(true);
           if (first) {
             first = false;
             settle();
@@ -114,7 +118,13 @@ export default function InboxScreen() {
         }
         ListEmptyComponent={
           loading ? (
-            <Loading />
+            <SkeletonList count={3} lines={3} />
+          ) : failed ? (
+            <EmptyState
+              icon="cloud-offline-outline"
+              title="Messages could not load"
+              body="Check your connection, then open this screen again."
+            />
           ) : (
             <EmptyState
               icon="mail-open-outline"
@@ -126,6 +136,7 @@ export default function InboxScreen() {
         renderItem={({ item }) => {
           const direct = item.audience === "user";
           return (
+            <FadeIn>
             <Card style={styles.card}>
               <View style={styles.top}>
                 <View style={styles.titleRow}>
@@ -141,6 +152,7 @@ export default function InboxScreen() {
                 {direct ? "Sent to you" : "Sent to everyone"}, {formatWhen(item.createdAt)}
               </Text>
             </Card>
+            </FadeIn>
           );
         }}
       />

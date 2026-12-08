@@ -4,7 +4,7 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from './ui/Text';
-import { Avatar, COLORS } from './ui/kit';
+import { Avatar, COLORS, SPACE } from './ui/kit';
 
 export function plateOf(driver) {
   return String(driver?.registrationNumber || '').replace(/\s+/g, ' ').trim().toUpperCase();
@@ -16,7 +16,7 @@ export default function DriverPhotoPlate({ driver, size = 52, badge }) {
     <View style={styles.wrap}>
       <Avatar uri={driver?.selfieUrl} name={driver?.fullName} size={size} badge={badge} />
       {plate ? (
-        <View style={[styles.plate, { minWidth: size }]} accessibilityLabel={`Number plate ${plate}`}>
+        <View style={[styles.plate, { minWidth: size }]} accessible accessibilityLabel={`Number plate ${plate}`}>
           <Text style={[styles.plateText, size < 48 && styles.plateSmall]} numberOfLines={1}>
             {plate}
           </Text>
@@ -30,7 +30,7 @@ const styles = StyleSheet.create({
   wrap: { alignItems: 'center' },
   // A UK rear plate: yellow, black characters, thin black edge.
   plate: {
-    marginTop: 4,
+    marginTop: SPACE[1],
     backgroundColor: '#F7D117',
     borderColor: COLORS.midnight,
     borderWidth: 1,

@@ -9,6 +9,8 @@ import {
   StatusBar,
 } from 'react-native';
 import { Text } from '../../../components/ui/Text';
+import { haptics } from '../../../utils/haptics';
+import { shortAddress } from '../../../utils/format';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Alert } from '../../../components/ui/alert';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
@@ -30,7 +32,7 @@ import FollowOnCard from '../../../components/FollowOnCard';
 import { confirmMaskedCall } from '../../../utils/calling';
 import {
   COLORS, TYPE, SPACE, RADIUS, SHADOW,
-  Avatar, Banner, Button, Chip, IconButton, Loading, StatRow, isCoord,
+  Avatar, Banner, Button, Chip, FadeIn, IconButton, Loading, StatRow, isCoord,
 } from '../../../components/ui/kit';
 import { whenSaved } from '../../../utils/slowSave';
 import { cardOnCompletion, paidByCardInstead, switchOf } from '../../../utils/cardSwitch';
@@ -373,15 +375,18 @@ export default function DriverRideToDropoffScreen() {
       batch.update(doc(db, 'drivers', ride.driverId), RELEASE);
       await whenSaved(batch.commit());
 
+      haptics.success();
       navigation.navigate('RideCompleted', { rideId, ...next });
     } catch (error) {
       console.log('Error completing ride:', error);
       // The first tap may have got through before the connection dropped.
       if (await rideAlreadyEnded('completed')) {
+        haptics.success();
         navigation.navigate('RideCompleted', { rideId, ...next });
         return;
       }
-      Alert.alert('Could not complete', 'Please try again.');
+      haptics.error();
+      Alert.alert('Could not complete the trip', 'Check your connection and try again.');
       setCompleting(false);
     }
   };
@@ -422,7 +427,8 @@ export default function DriverRideToDropoffScreen() {
                 navigation.reset({ index: 0, routes: [{ name: 'DriverHome' }] });
                 return;
               }
-              Alert.alert('Could not cancel', 'Please try again.');
+              haptics.error();
+              Alert.alert('Could not cancel the trip', 'Check your connection and try again.');
               setCompleting(false);
             }
           },
@@ -461,8 +467,10 @@ export default function DriverRideToDropoffScreen() {
       await updateDoc(doc(db, 'rides', rideId), {
         stopsCompleted: (Number(ride?.stopsCompleted) || 0) + 1,
       });
+      haptics.success();
     } catch (error) {
-      Alert.alert('Could not update', 'Please try again.');
+      haptics.error();
+      Alert.alert('Could not mark the stop', 'Check your connection and try again.');
     } finally {
       setMarkingStop(false);
     }
@@ -577,7 +585,7 @@ export default function DriverRideToDropoffScreen() {
 
         <View style={styles.headRow}>
           <View style={{ flex: 1 }}>
-            <Text style={TYPE.heading}>
+            <Text style={TYPE.heading} numberOfLines={1}>
               {nextStop
                 ? `Stop ${stopNumber} of ${allStops.length}`
                 : arrived
@@ -585,7 +593,7 @@ export default function DriverRideToDropoffScreen() {
                 : 'Driving to drop-off'}
             </Text>
             <Text style={[TYPE.small, { marginTop: 2 }]} numberOfLines={2}>
-              {nextStop ? nextStop.address : destination?.address || 'Unknown destination'}
+              {shortAddress(nextStop ? nextStop.address : destination?.address) || 'Unknown destination'}
             </Text>
             {nextStop ? (
               <Button
@@ -599,7 +607,7 @@ export default function DriverRideToDropoffScreen() {
             ) : null}
           </View>
           <View style={{ alignItems: 'flex-end', gap: SPACE[1] }}>
-            <Text style={TYPE.figure}>
+            <Text style={TYPE.figure} numberOfLines={1}>
               {currencySymbol()}
               {Number(ride.fare?.total || 0).toFixed(2)}
             </Text>
@@ -616,13 +624,15 @@ export default function DriverRideToDropoffScreen() {
         </View>
 
         {eta ? (
-          <StatRow
-            style={styles.stats}
-            items={[
-              { value: eta, label: nextStop ? 'To next stop' : 'To drop-off' },
-              dropoffDistance ? { value: dropoffDistance, label: 'Distance' } : null,
-            ]}
-          />
+          <FadeIn>
+            <StatRow
+              style={styles.stats}
+              items={[
+                { value: eta, label: nextStop ? 'To next stop' : 'To drop-off' },
+                dropoffDistance ? { value: dropoffDistance, label: 'Distance' } : null,
+              ]}
+            />
+          </FadeIn>
         ) : null}
 
         {/* The passenger switched from cash to card in their app
@@ -642,7 +652,7 @@ export default function DriverRideToDropoffScreen() {
         ) : null}
 
         {riderData ? (
-          <View style={styles.riderRow}>
+          <FadeIn style={styles.riderRow}>
             <Avatar
               uri={riderOnTrip(ride, riderData).photo}
               name={riderOnTrip(ride, riderData).name}
@@ -652,11 +662,10 @@ export default function DriverRideToDropoffScreen() {
               {riderOnTrip(ride, riderData).name}
             </Text>
             <View style={styles.contact}>
-              <Button
-                size="small"
-                variant="secondary"
+              <IconButton
                 icon="chatbubble-ellipses-outline"
-                title="Message"
+                size={40}
+                accessibilityLabel="Message your passenger"
                 onPress={() =>
                   navigation.navigate('ChatScreen', {
                     rideId,
@@ -667,15 +676,14 @@ export default function DriverRideToDropoffScreen() {
                   })
                 }
               />
-              <Button
-                size="small"
-                variant="secondary"
+              <IconButton
                 icon="call-outline"
-                title="Call"
+                size={40}
+                accessibilityLabel="Call your passenger"
                 onPress={() => confirmMaskedCall(rideId, ride?.passengerFor?.hasPhone ? ride.passengerFor.name : 'your passenger')}
               />
             </View>
-          </View>
+          </FadeIn>
         ) : null}
 
         {ride?.source === 'phone' ? <PhoneCustomerCard ride={ride} rideId={rideId} compact /> : null}
@@ -768,7 +776,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.line,
   },
   riderName: { flex: 1, ...TYPE.subhead },
-  contact: { flexDirection: 'row', gap: SPACE[2] },
+  contact: { flexDirection: 'row', gap: SPACE[3] },
 
   secondary: { marginTop: SPACE[3] },
 

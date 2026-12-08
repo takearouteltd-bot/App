@@ -20,6 +20,8 @@ import {
   Banner,
   EmptyState,
   StatusPill,
+  SkeletonList,
+  FadeIn,
 } from '../../../components/ui/kit';
 
 export default function PaymentsMethodScreen({ navigation }) {
@@ -156,12 +158,12 @@ export default function PaymentsMethodScreen({ navigation }) {
               <Ionicons name="card" size={22} color={COLORS.lime} />
             </View>
             <Text style={styles.cardBrand}>{brand || 'Card'}</Text>
-            <Text style={styles.cardNumber}>···· ···· ···· {card.last4}</Text>
+            <Text style={styles.cardNumber} accessibilityLabel={`Card ending ${card.last4}`}>···· ···· ···· {card.last4}</Text>
             <View style={styles.cardBottom}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.cardLabel}>Cardholder</Text>
                 <Text style={styles.cardValue} numberOfLines={1}>
-                  {card.cardholderName || card.name || '—'}
+                  {card.cardholderName || card.name || 'Not given'}
                 </Text>
               </View>
               <View style={{ alignItems: 'flex-end' }}>
@@ -210,14 +212,16 @@ export default function PaymentsMethodScreen({ navigation }) {
 
       <Section title="Payments">
         {loading ? (
-          <ActivityIndicator color={COLORS.midnight} style={{ marginTop: SPACE[6] }} />
+          <SkeletonList count={3} lines={2} />
         ) : transactions.length === 0 ? (
-          <EmptyState
+          // When loading failed, the banner above already says so.
+          error ? null : <EmptyState
             icon="receipt-outline"
             title="No payments yet"
             body="Once you take a ride, what you paid shows up here."
           />
         ) : (
+          <FadeIn>
           <Card flush>
             {transactions.map((item, i) => {
               const pill = statusPill(item.status);
@@ -239,6 +243,7 @@ export default function PaymentsMethodScreen({ navigation }) {
               );
             })}
           </Card>
+          </FadeIn>
         )}
       </Section>
     </Screen>

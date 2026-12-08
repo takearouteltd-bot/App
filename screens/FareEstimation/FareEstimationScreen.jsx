@@ -61,6 +61,7 @@ import {
   regionCovering,
 } from '../../components/ui/kit';
 import { PASSENGER_MAP_STYLE } from '../../utils/passengerMapStyle';
+import { haptics } from '../../utils/haptics';
 
 
 // Job categories (constants/vehicleClasses.js), each priced from its own
@@ -272,14 +273,17 @@ export default function FareEstimationScreen({ route }) {
       const result = await httpsCallable(functions, 'checkPromoCode')({ code });
       const { ok, percent, message } = result.data || {};
       if (!ok) {
+        haptics.error();
         Alert.alert('Promo code', message || 'This code is not valid.');
         return;
       }
       setPromoCode(code);
       setDiscount(percent / 100);
       setPromoApplied(true);
+      haptics.success();
     } catch (error) {
       console.log('Promo check failed:', error);
+      haptics.error();
       Alert.alert('Promo code', 'Could not check this code right now. Please try again.');
     } finally {
       setPromoChecking(false);
@@ -491,6 +495,8 @@ export default function FareEstimationScreen({ route }) {
       ).catch(() => null);
 
       setLoading(false);
+      // The booking went through.
+      haptics.success();
       if (bookingLater) {
         // Home, then the booked rides list (which says if the server turns
         // it down), so Back goes home rather than to the address search.
@@ -508,7 +514,8 @@ export default function FareEstimationScreen({ route }) {
     } catch (error) {
       console.error(error);
       setLoading(false);
-      Alert.alert('Could not book', 'Failed to request your ride. Please try again.');
+      haptics.error();
+      Alert.alert('Could not book', 'Your ride was not booked. Check your connection and try again.');
     }
   };
 
@@ -617,7 +624,8 @@ export default function FareEstimationScreen({ route }) {
               </Text>
               <TouchableOpacity
                 onPress={() => removeStop(i)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                accessibilityRole="button"
                 accessibilityLabel={`Remove stop ${i + 1}`}
               >
                 <Ionicons name="close-circle" size={20} color={COLORS.faint} />
@@ -641,7 +649,12 @@ export default function FareEstimationScreen({ route }) {
             ) : null}
           </View>
           {passengerFor ? (
-            <TouchableOpacity style={styles.forRow} onPress={bookForSomeone} accessibilityRole="button">
+            <TouchableOpacity
+              style={styles.forRow}
+              onPress={bookForSomeone}
+              accessibilityRole="button"
+              accessibilityLabel={`Booking for ${passengerFor.name}. Edit`}
+            >
               <Ionicons name="person-outline" size={16} color={COLORS.midnight} />
               <Text style={styles.forText} numberOfLines={1}>
                 For {passengerFor.name}
@@ -677,11 +690,21 @@ export default function FareEstimationScreen({ route }) {
                 <TouchableOpacity
                   key={item.id}
                   style={[styles.classCard, active && styles.classCardActive]}
-                  onPress={() => setSelectedRide(item.id)}
+                  onPress={() => {
+                    if (!active) haptics.select();
+                    setSelectedRide(item.id);
+                  }}
                   activeOpacity={0.85}
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: active }}
+                  accessibilityState={{ selected: active, checked: active }}
+                  accessibilityLabel={`${item.label}, ${item.passengers} seats${routeCalculated ? `, ${money(itemFare.total)}` : ''}`}
                 >
+                  {/* A tick as well as the outline, so the choice reads at a glance. */}
+                  {active ? (
+                    <View style={styles.classTick} pointerEvents="none">
+                      <Ionicons name="checkmark-circle" size={20} color={COLORS.midnight} />
+                    </View>
+                  ) : null}
                   <View style={[styles.classIcon, active && styles.classIconActive]}>
                     <MaterialCommunityIcons
                       name={item.icon}
@@ -689,13 +712,23 @@ export default function FareEstimationScreen({ route }) {
                       color={active ? COLORS.lime : COLORS.midnight}
                     />
                   </View>
-                  <Text style={[styles.className, active && { color: COLORS.midnight }]}>
+                  <Text style={[styles.className, active && styles.classNameActive]} numberOfLines={1}>
                     {item.label}
                   </Text>
-                  <Text style={styles.classSeats}>{item.passengers} seats</Text>
-                  <Text style={[styles.classFare, active && { color: COLORS.midnight }]}>
-                    {routeCalculated ? money(itemFare.total) : '—'}
-                  </Text>
+                  <Text style={styles.classSeats} numberOfLines={1}>{item.passengers} seats</Text>
+                  {routeCalculated ? (
+                    <Text
+                      style={[styles.classFare, active && { color: COLORS.midnight }]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.75}
+                    >
+                      {money(itemFare.total)}
+                    </Text>
+                  ) : (
+                    // Price still being worked out: a quiet grey bar, not a dash.
+                    <View style={styles.classFarePending} />
+                  )}
                 </TouchableOpacity>
               );
             })}
@@ -784,9 +817,13 @@ export default function FareEstimationScreen({ route }) {
             {allowFemaleOnly ? (
               <TouchableOpacity
                 style={styles.optionRow}
-                onPress={() => setFemaleOnly((v) => !v)}
+                onPress={() => {
+                  haptics.select();
+                  setFemaleOnly((v) => !v);
+                }}
                 activeOpacity={0.7}
                 accessibilityRole="switch"
+                accessibilityLabel="Female driver only"
                 accessibilityState={{ checked: femaleOnly }}
               >
                 <View style={styles.optionIcon}>
@@ -809,7 +846,12 @@ export default function FareEstimationScreen({ route }) {
               <Text style={styles.promoAppliedText}>
                 {promoCode} · {Math.round(discount * 100)}% off
               </Text>
-              <TouchableOpacity onPress={removePromo} accessibilityRole="button">
+              <TouchableOpacity
+                onPress={removePromo}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove promo code ${promoCode}`}
+                hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
+              >
                 <Text style={styles.promoRemove}>Remove</Text>
               </TouchableOpacity>
             </View>
@@ -829,7 +871,9 @@ export default function FareEstimationScreen({ route }) {
                   onPress={applyPromo}
                   disabled={promoChecking || !promoInput.trim()}
                   accessibilityRole="button"
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityLabel="Apply promo code"
+                  accessibilityState={{ disabled: promoChecking || !promoInput.trim(), busy: promoChecking }}
+                  hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
                 >
                   {promoChecking ? (
                     <ActivityIndicator size="small" color={COLORS.midnight} />
@@ -851,6 +895,7 @@ export default function FareEstimationScreen({ route }) {
             onPress={() => setShowBreakdown((v) => !v)}
             activeOpacity={0.7}
             accessibilityRole="button"
+            accessibilityState={{ expanded: showBreakdown }}
           >
             <Text style={styles.breakdownToggleText}>
               {showBreakdown ? 'Hide fare breakdown' : 'Fare breakdown'}
@@ -901,16 +946,22 @@ export default function FareEstimationScreen({ route }) {
 
         <TouchableOpacity
           style={[styles.confirm, (loading || (!routeCalculated && !routeFailed)) && { opacity: 0.5 }]}
-          onPress={routeFailed ? retryRoute : handleConfirmRide}
+          onPress={() => {
+            // The same light tick as the kit's main Button.
+            haptics.tap();
+            if (routeFailed) retryRoute();
+            else handleConfirmRide();
+          }}
           disabled={loading || (!routeCalculated && !routeFailed)}
           activeOpacity={0.9}
           accessibilityRole="button"
+          accessibilityState={{ disabled: loading || (!routeCalculated && !routeFailed), busy: loading }}
         >
           {loading ? (
-            <ActivityIndicator color={COLORS.onPrimary} />
+            <ActivityIndicator color={COLORS.onPrimary} style={{ flex: 1 }} />
           ) : (
             <>
-              <Text style={styles.confirmText}>
+              <Text style={styles.confirmText} numberOfLines={1}>
                 {routeFailed
                   ? "Couldn't get your route. Try again"
                   : !routeCalculated
@@ -978,7 +1029,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACE[4], borderRadius: RADIUS.pill,
     ...SHADOW.float,
   },
-  tripPillText: { fontSize: 13, fontWeight: '700', color: COLORS.midnight },
+  tripPillText: { ...TYPE.small, fontWeight: '700', color: COLORS.midnight, fontVariant: ['tabular-nums'] },
   pillDivider: { width: StyleSheet.hairlineWidth, height: 16, backgroundColor: COLORS.line },
 
   // Tall enough that the whole booking shows without sliding on most phones;
@@ -1000,9 +1051,18 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   classIconActive: { backgroundColor: COLORS.midnight },
-  className: { fontSize: 15, fontWeight: '700', color: COLORS.inkSoft, marginTop: SPACE[2] },
+  classTick: { position: 'absolute', top: SPACE[2], right: SPACE[2] },
+  className: { ...TYPE.callout, fontWeight: '700', color: COLORS.inkSoft, marginTop: SPACE[2] },
+  classNameActive: { color: COLORS.midnight },
   classSeats: { ...TYPE.caption },
   classFare: { ...TYPE.figure, fontSize: 20, color: COLORS.inkSoft, marginTop: SPACE[1] },
+  // Roughly the height of the price line, so the cards do not jump when
+  // the prices arrive.
+  classFarePending: {
+    width: 56, height: 14, borderRadius: 7,
+    backgroundColor: COLORS.fill,
+    marginTop: SPACE[1] + 6, marginBottom: 6,
+  },
   classDescription: { ...TYPE.small, marginBottom: SPACE[4] },
 
   payChoice: { marginBottom: SPACE[3] },
@@ -1019,7 +1079,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.fill,
     alignItems: 'center', justifyContent: 'center',
   },
-  optionLabel: { flex: 1, fontSize: 16, fontWeight: '600', color: COLORS.ink },
+  optionLabel: { flex: 1, ...TYPE.subhead },
 
   stopRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE[3], marginTop: SPACE[3] },
   stopDot: {
@@ -1066,8 +1126,8 @@ const styles = StyleSheet.create({
   breakdownLine: { height: StyleSheet.hairlineWidth, backgroundColor: COLORS.line, marginVertical: SPACE[2] },
 
   row: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: SPACE[1] },
-  rowLabel: { ...TYPE.body, color: COLORS.inkSoft },
-  rowValue: { ...TYPE.body, color: COLORS.ink },
+  rowLabel: { ...TYPE.body, color: COLORS.inkSoft, flexShrink: 1, marginRight: SPACE[3] },
+  rowValue: { ...TYPE.body, color: COLORS.ink, fontVariant: ['tabular-nums'] },
   rowStrong: { fontWeight: '800', color: COLORS.midnight },
 
   confirm: {
@@ -1077,6 +1137,6 @@ const styles = StyleSheet.create({
     minHeight: 56, paddingHorizontal: SPACE[5],
     marginTop: SPACE[3],
   },
-  confirmText: { fontSize: 16, fontWeight: '800', color: COLORS.onPrimary },
+  confirmText: { flexShrink: 1, marginRight: SPACE[3], fontSize: 16, fontWeight: '800', color: COLORS.onPrimary },
   confirmPrice: { fontSize: 17, fontWeight: '800', color: COLORS.white, fontVariant: ['tabular-nums'] },
 });

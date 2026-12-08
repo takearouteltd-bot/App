@@ -202,6 +202,7 @@ export default function PickupPickerScreen() {
             placeholderTextColor={COLORS.faint}
             autoCorrect={false}
             returnKeyType="search"
+            accessibilityLabel="Search for your pickup street or postcode"
           />
           {search.text.trim().length >= 2 ? (
             <View style={styles.searchList}>
@@ -218,6 +219,8 @@ export default function PickupPickerScreen() {
                   style={[styles.searchRow, i > 0 && styles.searchRowLine]}
                   onPress={() => choosePlace(item)}
                   activeOpacity={0.6}
+                  accessibilityRole="button"
+                  accessibilityLabel={[item.main, item.secondary].filter(Boolean).join(', ')}
                 >
                   <Text style={styles.searchMain} numberOfLines={1}>{item.main}</Text>
                   {item.secondary ? (
@@ -315,9 +318,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACE[4],
     ...SHADOW.float,
   },
-  searchRow: { paddingVertical: SPACE[3] },
+  searchRow: { paddingVertical: SPACE[3], minHeight: 48, justifyContent: 'center' },
   searchRowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.line },
-  searchMain: { fontSize: 16, fontWeight: '600', color: COLORS.ink },
+  searchMain: { ...TYPE.subhead },
   searchSub: { ...TYPE.small, marginTop: 1 },
   searchNote: { ...TYPE.small, paddingVertical: SPACE[3] },
 

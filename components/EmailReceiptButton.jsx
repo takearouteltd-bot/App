@@ -7,6 +7,7 @@ import { Alert, AlertHost } from './ui/alert';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../config/firebase';
 import { COLORS, TYPE, SPACE, Button, Field, Sheet } from './ui/kit';
+import { haptics } from '../utils/haptics';
 
 // callable: resendRideReceipt (passenger) or emailDriverReceipt (driver).
 export default function EmailReceiptButton({
@@ -28,7 +29,8 @@ export default function EmailReceiptButton({
       setEmail('');
       Alert.alert('Receipt sent', `We have emailed the receipt to ${result?.data?.to || 'your email address'}.`);
     } catch (error) {
-      Alert.alert('Not sent', error?.message || 'Please try again in a moment.');
+      haptics.error();
+      Alert.alert('Receipt not sent', error?.message || 'Check your connection and try again in a moment.');
     } finally {
       setSending(false);
     }
@@ -39,7 +41,12 @@ export default function EmailReceiptButton({
       <Button title={title} icon="mail-outline" variant={variant} style={style} onPress={() => setOpen(true)} />
 
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)} />
+        <Pressable
+          style={styles.backdrop}
+          onPress={() => setOpen(false)}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+        />
         <Sheet>
           <Text style={TYPE.title}>Email receipt</Text>
           <Text style={[TYPE.small, { marginTop: SPACE[1], marginBottom: SPACE[5] }]}>

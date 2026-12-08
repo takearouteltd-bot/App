@@ -4,7 +4,7 @@ import { Text } from '../../../components/ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { money } from '../../../utils/appConfig';
-import { COLORS, TYPE, SPACE, Screen, Card, Button, Footer } from '../../../components/ui/kit';
+import { COLORS, TYPE, SPACE, Screen, Card, Button, Footer, FadeIn } from '../../../components/ui/kit';
 
 export default function WithdrawalSuccessScreen() {
   const navigation = useNavigation();
@@ -25,13 +25,13 @@ export default function WithdrawalSuccessScreen() {
 
   return (
     <Screen scroll={false}>
-      <View style={styles.content}>
+      <FadeIn style={styles.content}>
         <View style={styles.tick}>
           <Ionicons name="checkmark" size={40} color={COLORS.midnight} />
         </View>
 
         <Text style={styles.title}>{sent ? 'Payout sent' : 'Withdrawal requested'}</Text>
-        <Text style={styles.amount}>{money(amount)}</Text>
+        <Text style={styles.amount} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{money(amount)}</Text>
 
         {/* Honest about what happens next: a person reviews it and sends the
             transfer. Nothing has left the bank yet. */}
@@ -42,12 +42,19 @@ export default function WithdrawalSuccessScreen() {
         </Text>
 
         <Card flush style={styles.receipt}>
-          <Row label={sent ? 'Sent' : 'Requested'} value={requestedAt} />
-          {payoutId ? <Row label="Reference" value={String(payoutId).slice(0, 8).toUpperCase()} /> : null}
-          {accountNumber ? <Row label="Paying into" value={accountNumber} /> : null}
-          {accountHolder ? <Row label="Account name" value={accountHolder} last /> : null}
+          {/* Only the rows we have, so the last one never draws a rule. */}
+          {[
+            { label: sent ? 'Sent' : 'Requested', value: requestedAt },
+            payoutId ? { label: 'Reference', value: String(payoutId).slice(0, 8).toUpperCase() } : null,
+            accountNumber ? { label: 'Paying into', value: accountNumber } : null,
+            accountHolder ? { label: 'Account name', value: accountHolder } : null,
+          ]
+            .filter(Boolean)
+            .map((row, i, rows) => (
+              <Row key={row.label} label={row.label} value={row.value} last={i === rows.length - 1} />
+            ))}
         </Card>
-      </View>
+      </FadeIn>
 
       <Footer>
         <Button title="Back to earnings" onPress={() => navigation.replace('EarningsScreen')} />

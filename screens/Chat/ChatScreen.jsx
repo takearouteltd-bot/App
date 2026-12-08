@@ -26,8 +26,9 @@ import {
 import { db } from '../../config/firebase';
 import {
   COLORS, TYPE, SPACE, RADIUS, SHADOW,
-  ScreenHeader, Avatar, Chip, Loading,
+  ScreenHeader, Avatar, Chip, SkeletonList, EmptyState, Button, FadeIn,
 } from '../../components/ui/kit';
+import { haptics } from '../../utils/haptics';
 
 // Predefined quick messages for safer driving
 const QUICK_MESSAGES = [
@@ -60,6 +61,7 @@ const ChatScreen = ({ route }) => {
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [showQuickMessages, setShowQuickMessages] = useState(false);
   const flatListRef = useRef(null);
 
@@ -77,10 +79,12 @@ const ChatScreen = ({ route }) => {
         ...doc.data({ serverTimestamps: 'estimate' }),
       }));
       setMessages(msgs);
+      setFailed(false);
       setLoading(false);
     }, (error) => {
       // Denied (not this person's ride) or offline: stop the spinner.
       console.log('Chat listener error:', error);
+      setFailed(true);
       setLoading(false);
     });
 
@@ -108,6 +112,7 @@ const ChatScreen = ({ route }) => {
     const text = textOverride || inputText.trim();
     if (!text) return;
 
+    haptics.tap();
     setInputText('');
     setShowQuickMessages(false);
 
@@ -122,6 +127,7 @@ const ChatScreen = ({ route }) => {
     } catch (err) {
       // Put the words back so nothing typed is lost.
       if (!textOverride) setInputText(text);
+      haptics.error();
       Alert.alert('Message not sent', 'Check your connection and try again.');
       return;
     }
@@ -133,7 +139,7 @@ const ChatScreen = ({ route }) => {
 
   // Messages cannot be deleted (the rules keep the record for support).
   const handleLongPress = (message) => {
-    Alert.alert('Message Options', null, [
+    Alert.alert('Message options', null, [
       { text: 'Report', onPress: () => reportMessage(message) },
       { text: 'Cancel', style: 'cancel' },
     ]);
@@ -177,6 +183,7 @@ const ChatScreen = ({ route }) => {
               Alert.alert('Reported', 'Thank you. Support will review this and reply under My reports.');
             } catch (error) {
               console.error('Could not report message:', error);
+              haptics.error();
               Alert.alert('Could not report', 'Please try again, or use Report an issue in your account.');
             }
           },
@@ -212,9 +219,11 @@ const ChatScreen = ({ route }) => {
             <Text style={styles.dayPill}>{label}</Text>
           </View>
         ) : null}
+        <FadeIn>
         <TouchableOpacity
           activeOpacity={0.8}
           onLongPress={() => handleLongPress(item)}
+          accessibilityHint="Press and hold to report this message"
           style={[
             styles.messageRow,
             isMe ? styles.myRow : styles.theirRow
@@ -237,7 +246,7 @@ const ChatScreen = ({ route }) => {
             <View style={styles.messageMeta}>
               <Text style={[styles.timestamp, isMe && { color: COLORS.onDark }]}>
                 {item.timestamp?.toDate?.()
-                  ? item.timestamp.toDate().toLocaleTimeString([], {
+                  ? item.timestamp.toDate().toLocaleTimeString('en-GB', {
                       hour: '2-digit',
                       minute: '2-digit'
                     })
@@ -254,6 +263,7 @@ const ChatScreen = ({ route }) => {
             </View>
           </View>
         </TouchableOpacity>
+        </FadeIn>
       </>
     );
   };
@@ -261,7 +271,9 @@ const ChatScreen = ({ route }) => {
   if (loading) {
     return (
       <SafeAreaView style={styles.container}>
-        <Loading />
+        <View style={styles.messagesList}>
+          <SkeletonList count={4} lines={1} />
+        </View>
       </SafeAreaView>
     );
   }
@@ -287,7 +299,7 @@ const ChatScreen = ({ route }) => {
         {/* ========== QUICK MESSAGES ========== */}
         {showQuickMessages && (
           <View style={styles.quickMessagesContainer}>
-            <Text style={TYPE.label}>Quick Replies</Text>
+            <Text style={TYPE.label}>Quick replies</Text>
             <View style={styles.quickMessagesRow}>
               {(userType === 'rider' ? PASSENGER_QUICK_MESSAGES : QUICK_MESSAGES).map((msg) => (
                 <Chip key={msg} label={msg} onPress={() => sendMessage(msg)} />
@@ -307,6 +319,26 @@ const ChatScreen = ({ route }) => {
             flatListRef.current?.scrollToEnd({ animated: false })
           }
           showsVerticalScrollIndicator={false}
+          ListEmptyComponent={
+            failed ? (
+              <EmptyState
+                icon="cloud-offline-outline"
+                title="Messages could not load"
+                body="Check your connection, then go back and open the chat again."
+              />
+            ) : (
+              <EmptyState
+                icon="chatbubbles-outline"
+                title="No messages yet"
+                body={`Messages between you and ${otherName} show here.`}
+                action={
+                  !showQuickMessages ? (
+                    <Button title="Send a quick reply" icon="flash" variant="secondary" onPress={() => setShowQuickMessages(true)} />
+                  ) : null
+                }
+              />
+            )
+          }
         />
 
         {/* ========== INPUT ========== */}
@@ -329,7 +361,8 @@ const ChatScreen = ({ route }) => {
               style={styles.input}
               value={inputText}
               onChangeText={setInputText}
-              placeholder="Type a message..."
+              placeholder="Type a message"
+              accessibilityLabel={`Message to ${otherName}`}
               placeholderTextColor={COLORS.faint}
               selectionColor={COLORS.midnight}
               multiline
@@ -348,7 +381,8 @@ const ChatScreen = ({ route }) => {
             onPress={() => sendMessage()}
             disabled={!inputText.trim()}
             accessibilityRole="button"
-            accessibilityLabel="Send"
+            accessibilityLabel="Send message"
+            accessibilityState={{ disabled: !inputText.trim() }}
           >
             <Ionicons
               name="send"
@@ -439,8 +473,7 @@ const styles = StyleSheet.create({
     ...SHADOW.card,
   },
   messageText: {
-    fontSize: 15,
-    lineHeight: 21,
+    ...TYPE.body,
   },
   myMessageText: {
     color: COLORS.white,

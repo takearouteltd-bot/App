@@ -16,9 +16,10 @@ import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '../../../config/firebase';
 import { submitChangeRequest, useChangeRequests } from '../../../utils/changeRequests';
 import {
-  COLORS, TYPE, SPACE, Screen, ScreenHeader, Section, Card, ListRow, StatusPill, Button, Field, Loading,
-  Avatar, formatWhen, Banner,
+  COLORS, TYPE, SPACE, Screen, ScreenHeader, Section, Card, ListRow, StatusPill, Button, Field, SkeletonList,
+  Avatar, formatWhen, Banner, FadeIn,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 
 const DETAILS = [
   { field: 'fullName', label: 'Full name', icon: 'person-outline', keyboard: 'default' },
@@ -96,9 +97,11 @@ export default function DriverPersonalInformationScreen({ navigation }) {
         note,
       });
       setEditing(null);
+      haptics.success();
       Alert.alert('Request sent', 'We will review the change and let you know. Your current details stay in place until then.');
     } catch (error) {
       console.log('Change request error:', error);
+      haptics.error();
       Alert.alert('Request not sent', 'Check your connection and try again.');
     } finally {
       setSending(false);
@@ -108,7 +111,9 @@ export default function DriverPersonalInformationScreen({ navigation }) {
   if (!driver) {
     return (
       <Screen scroll={false}>
-        <Loading />
+        <View style={styles.content}>
+          <SkeletonList count={3} lines={3} />
+        </View>
       </Screen>
     );
   }
@@ -141,6 +146,7 @@ export default function DriverPersonalInformationScreen({ navigation }) {
             </View>
           ) : null}
 
+          <FadeIn>
           <Card tone="dark" style={styles.identity}>
             <Avatar
               uri={driver.selfieUrl}
@@ -242,6 +248,7 @@ export default function DriverPersonalInformationScreen({ navigation }) {
               />
             </Card>
           </Section>
+          </FadeIn>
         </ScrollView>
       </KeyboardAvoidingView>
     </Screen>

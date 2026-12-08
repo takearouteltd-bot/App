@@ -28,6 +28,7 @@ import {
   COLORS, TYPE, SPACE, RADIUS, SHADOW,
   ScreenHeader, Card, Field, Button, Footer,
 } from '../../components/ui/kit';
+import { haptics } from '../../utils/haptics';
 
 const DANGER = COLORS.red;
 const WARNING = COLORS.amber;
@@ -160,12 +161,12 @@ export default function ReportIssueScreen() {
 
   const handleSubmit = async () => {
     if (!selectedCategory || !selectedSubCategory) {
-      Alert.alert('Missing Info', 'Please select a category and sub-category.');
+      Alert.alert('Choose what happened', 'Pick a category, then what happened.');
       return;
     }
 
     if (!description.trim() && !isDontMatch) {
-      Alert.alert('Missing Description', 'Please describe the issue.');
+      Alert.alert('Describe the issue', 'Tell us what happened so support can help.');
       return;
     }
 
@@ -241,10 +242,12 @@ export default function ReportIssueScreen() {
       };
 
       await addDoc(collection(db, 'reports'), reportData);
+      haptics.success();
       setSubmitted(true);
     } catch (error) {
       console.error('Error submitting report:', error);
-      Alert.alert('Error', 'Failed to submit report. Please try again.');
+      haptics.error();
+      Alert.alert('Report not sent', 'Check your connection and try again.');
     } finally {
       setSubmitting(false);
     }
@@ -283,7 +286,7 @@ export default function ReportIssueScreen() {
           <View style={styles.successIcon}>
             <Ionicons name="checkmark" size={44} color={COLORS.midnight} />
           </View>
-          <Text style={[TYPE.title, { textAlign: 'center' }]}>Report Submitted</Text>
+          <Text style={[TYPE.title, { textAlign: 'center' }]}>Report sent</Text>
           <Text style={styles.successText}>
             {isDontMatch
               ? "You won't be offered this driver on future trips. You can undo this from Profile, Safety."
@@ -327,7 +330,7 @@ export default function ReportIssueScreen() {
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {/* Header */}
           <ScreenHeader
-            title="Report an Issue"
+            title="Report an issue"
             subtitle="Tell us what happened and support will get back to you."
             onBack={() => navigation.goBack()}
           />
@@ -339,10 +342,11 @@ export default function ReportIssueScreen() {
               onPress={handleEmergencyCall}
               activeOpacity={0.85}
               accessibilityRole="button"
+              accessibilityLabel="Emergency: call 999"
             >
               <Ionicons name="call" size={20} color={COLORS.white} />
-              <Text style={styles.emergencyBannerText}>
-                EMERGENCY — Tap to Call 999
+              <Text style={styles.emergencyBannerText} numberOfLines={1}>
+                Emergency: tap to call 999
               </Text>
             </TouchableOpacity>
           )}
@@ -354,13 +358,13 @@ export default function ReportIssueScreen() {
                 <Ionicons name="car-outline" size={18} color={COLORS.midnight} />
               </View>
               <Text style={styles.tripContextText} numberOfLines={1}>
-                Reporting for trip: {trip.pickupLocation?.address?.substring(0, 30)}...
+                Trip from {trip.pickupLocation?.address || 'your pickup'}
               </Text>
             </View>
           )}
 
           {/* Step 1: Category */}
-          <Text style={styles.sectionTitle}>1. Select Category</Text>
+          <Text style={styles.sectionTitle}>1. Choose a category</Text>
           <View style={styles.categoriesGrid}>
             {CATEGORIES.map((cat) => {
               const on = selectedCategory?.id === cat.id;
@@ -388,7 +392,7 @@ export default function ReportIssueScreen() {
                       <MaterialIcons name={cat.icon} size={22} color={on && !cat.danger ? COLORS.lime : iconColor} />
                     )}
                   </View>
-                  <Text style={[styles.categoryLabel, cat.danger && { color: DANGER }]}>
+                  <Text style={[styles.categoryLabel, cat.danger && { color: DANGER }]} numberOfLines={2}>
                     {cat.label}
                   </Text>
                 </TouchableOpacity>
@@ -446,7 +450,8 @@ export default function ReportIssueScreen() {
               <Field
                 multiline
                 numberOfLines={5}
-                placeholder="Please provide as much detail as possible..."
+                placeholder="What happened, when, and anything else that helps"
+                accessibilityLabel="Describe the issue"
                 value={description}
                 onChangeText={setDescription}
                 maxLength={500}
@@ -461,7 +466,7 @@ export default function ReportIssueScreen() {
         {selectedSubCategory && (
           <Footer>
             <Button
-              title={isEmergency ? 'Submit Urgent Report' : 'Submit Report'}
+              title={isEmergency ? 'Submit urgent report' : 'Submit report'}
               icon={isEmergency ? 'warning' : 'send'}
               variant={isEmergency ? 'danger' : 'primary'}
               loading={submitting}
@@ -496,9 +501,9 @@ const styles = StyleSheet.create({
     marginTop: SPACE[4],
   },
   emergencyBannerText: {
+    ...TYPE.callout,
     color: COLORS.white,
     fontWeight: '800',
-    fontSize: 15,
   },
 
   // Trip Context
@@ -516,7 +521,7 @@ const styles = StyleSheet.create({
   tripIcon: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: RADIUS.pill,
     backgroundColor: COLORS.fill,
     alignItems: 'center',
     justifyContent: 'center',
@@ -575,7 +580,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.redSoft,
   },
   categoryLabel: {
-    fontSize: 13,
+    ...TYPE.small,
     fontWeight: '700',
     color: COLORS.midnight,
     textAlign: 'center',

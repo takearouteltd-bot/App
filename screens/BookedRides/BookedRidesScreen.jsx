@@ -11,8 +11,9 @@ import { collection, doc, onSnapshot, query, serverTimestamp, updateDoc, where }
 import { auth, db } from '../../config/firebase';
 import { Alert } from '../../components/ui/alert';
 import {
-  COLORS, TYPE, SPACE, Screen, ScreenHeader, Card, Chip, Button, EmptyState, RouteLine, Loading,
+  COLORS, TYPE, SPACE, Screen, ScreenHeader, Card, Chip, Button, EmptyState, RouteLine, SkeletonList, FadeIn,
 } from '../../components/ui/kit';
+import { haptics } from '../../utils/haptics';
 import { classLabel } from '../../constants/vehicleClasses';
 import { money } from '../../utils/appConfig';
 import { searchStartsMs, ukClock, ukWhen } from '../../utils/bookLater';
@@ -62,6 +63,7 @@ export default function BookedRidesScreen() {
         if (!r || told.current) return;
         if (r.status === 'cancelled' && r.cancelledBy === 'system') {
           told.current = true;
+          haptics.error();
           Alert.alert('Booking not accepted', r.cancelMessage || 'We could not take this booking. Please try again.');
         }
       },
@@ -88,6 +90,7 @@ export default function BookedRidesScreen() {
               });
             } catch (error) {
               // Sent out in the meantime: it is on the Home screen now.
+              haptics.error();
               Alert.alert('Could not cancel', 'It may be finding your driver already. Cancel it from the Home screen.');
             } finally {
               setBusy(null);
@@ -101,22 +104,27 @@ export default function BookedRidesScreen() {
     <Screen>
       <ScreenHeader title="Booked rides" subtitle="Pickup times are UK time" />
       {rides === null ? (
-        <Loading />
+        <View style={styles.list}>
+          <SkeletonList count={2} lines={3} />
+        </View>
       ) : !rides.length ? (
-        <EmptyState
-          icon="calendar-outline"
-          title="No rides booked ahead"
-          body="Choose a later pickup time when you book, and it shows here until we find your driver."
-          action={<Button title="Book a ride" onPress={() => navigation.navigate('Home', { screen: 'HomeScreen' })} />}
-        />
+        <FadeIn>
+          <EmptyState
+            icon="calendar-outline"
+            title="No rides booked ahead"
+            body="Choose a later pickup time when you book, and it shows here until we find your driver."
+            action={<Button title="Book a ride" onPress={() => navigation.navigate('Home', { screen: 'HomeScreen' })} />}
+          />
+        </FadeIn>
       ) : (
-        rides.map((ride) => {
+        <FadeIn style={styles.list}>
+        {rides.map((ride) => {
           const starts = searchStartsMs(ride);
           return (
             <Card key={ride.id} style={styles.card}>
               <View style={styles.top}>
-                <Text style={TYPE.subhead}>{ukWhen(millis(ride.pickupAt))}</Text>
-                <Text style={TYPE.callout}>{money(ride.fare?.total ?? ride.fareEstimate ?? 0, ride.currency || ride.fare?.currency)}</Text>
+                <Text style={[TYPE.subhead, styles.when]} numberOfLines={1}>{ukWhen(millis(ride.pickupAt))}</Text>
+                <Text style={[TYPE.callout, styles.price]}>{money(ride.fare?.total ?? ride.fareEstimate ?? 0, ride.currency || ride.fare?.currency)}</Text>
               </View>
               <View style={styles.chips}>
                 <Chip label={classLabel(ride.rideType)} active />
@@ -141,14 +149,18 @@ export default function BookedRidesScreen() {
               />
             </Card>
           );
-        })
+        })}
+        </FadeIn>
       )}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  list: { marginTop: SPACE[4] },
   card: { marginBottom: SPACE[3] },
-  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: SPACE[3] },
+  when: { flexShrink: 1 },
+  price: { fontVariant: ['tabular-nums'] },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACE[2], marginVertical: SPACE[3] },
 });

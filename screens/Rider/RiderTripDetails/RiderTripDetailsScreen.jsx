@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { Text } from '../../../components/ui/Text';
 import { Alert } from '../../../components/ui/alert';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,8 +20,9 @@ import BookedForLine from '../../../components/BookedForLine';
 import { STATUS_LABEL, STATUS_PILL } from '../../../components/trips/TripsList';
 import {
   COLORS, TYPE, SPACE, RADIUS, Screen, ScreenHeader, Card, Button, Avatar, StatusPill, StatRow,
-  RouteLine, formatWhen,
+  RouteLine, Skeleton, formatWhen,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 import { distanceText } from '../../../utils/routes';
 import { classLabel } from '../../../constants/vehicleClasses';
 import { PASSENGER_MAP_STYLE } from '../../../utils/passengerMapStyle';
@@ -65,7 +66,10 @@ export default function RiderTripDetailsScreen() {
         doc(db, 'riders', riderId),
         { blockedDrivers: arrayRemove(trip.driverId), blockedDriverInfo: { [trip.driverId]: deleteField() } },
         { merge: true }
-      ).catch(() => Alert.alert('Not saved', 'Please try again.'));
+      ).catch(() => {
+        haptics.error();
+        Alert.alert('Not saved', 'Check your connection and try again.');
+      });
       return;
     }
     Alert.alert(
@@ -90,7 +94,10 @@ export default function RiderTripDetailsScreen() {
                 },
               },
               { merge: true }
-            ).catch(() => Alert.alert('Not saved', 'Please try again.')),
+            ).catch(() => {
+              haptics.error();
+              Alert.alert('Not saved', 'Check your connection and try again.');
+            }),
         },
       ]
     );
@@ -101,7 +108,7 @@ export default function RiderTripDetailsScreen() {
     const p = trip.pickupLocation;
     const d = trip.dropoffLocation;
     if (!p?.latitude || !d?.latitude) {
-      Alert.alert('Book again', 'This trip has no saved locations.');
+      Alert.alert('Cannot book this again', 'This trip has no saved locations. Book a new trip from Home instead.');
       return;
     }
     navigation.navigate('Home', {
@@ -215,8 +222,8 @@ export default function RiderTripDetailsScreen() {
               // price and the rate per mile are not on show (M&S, 20 Nov).
               ...(firstMile
                 ? [['Distance', rowMoney((Number(fare.baseFare) || 0) + (Number(fare.distanceFare) || 0))]]
-                : [['Base Fare', rowMoney(fare.baseFare)], ['Distance Fare', rowMoney(fare.distanceFare)]]),
-              firstMile && !(Number(fare.timeFare) > 0) ? null : ['Time Fare', rowMoney(fare.timeFare)],
+                : [['Base fare', rowMoney(fare.baseFare)], ['Distance fare', rowMoney(fare.distanceFare)]]),
+              firstMile && !(Number(fare.timeFare) > 0) ? null : ['Time fare', rowMoney(fare.timeFare)],
               rideMultiplier !== 1 ? [`${carType} pricing`, `× ${rideMultiplier}`] : null,
               surge > 1 ? ['Busy-time pricing', `× ${surge}`] : null,
               stopCharge > 0 ? [`Stops (${Number(fare.stops) || 0})`, rowMoney(stopCharge)] : null,
@@ -237,7 +244,7 @@ export default function RiderTripDetailsScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title="Trip Details" subtitle={formatWhen(trip.timestamps?.createdAt) || 'Date unknown'} />
+      <ScreenHeader title="Trip details" subtitle={formatWhen(trip.timestamps?.createdAt) || 'Date unknown'} />
 
       <View style={styles.statusRow}>
         <StatusPill status={pillStatus} label={statusLabel} dot />
@@ -304,27 +311,29 @@ export default function RiderTripDetailsScreen() {
         <BookedForLine ride={trip} style={{ marginTop: SPACE[3] }} />
       </Card>
 
-      {/* Driver Card — with real data. A trip nobody accepted has no driver. */}
+      {/* Driver card, with real data. A trip nobody accepted has no driver. */}
       {trip.driverId ? (
-      <Card style={styles.driverCard}>
-        {loadingDriver ? (
-          <ActivityIndicator size="small" color={COLORS.midnight} />
+        loadingDriver ? (
+          <Skeleton lines={2} style={{ marginTop: SPACE[3] }} />
         ) : (
-          <>
+          <Card style={styles.driverCard}>
             <Avatar uri={driver?.image} name={driver?.name} size={52} />
 
             <View style={{ marginLeft: SPACE[3], flex: 1 }}>
-              <Text style={styles.driverName}>{driver?.name || 'Driver'}</Text>
-              <Text style={[TYPE.small, { marginTop: 2 }]}>{driver?.vehicle || 'Vehicle'}</Text>
+              <Text style={styles.driverName} numberOfLines={1}>{driver?.name || 'Driver'}</Text>
+              <Text style={[TYPE.small, { marginTop: 2 }]} numberOfLines={1}>{driver?.vehicle || 'Vehicle'}</Text>
             </View>
 
-            <View style={styles.driverRating}>
+            <View
+              style={styles.driverRating}
+              accessible
+              accessibilityLabel={driver?.rating ? `Rated ${driver.rating} stars` : 'New driver, no rating yet'}
+            >
               <Ionicons name="star" size={16} color={COLORS.star} />
               <Text style={styles.ratingText}>{driver?.rating || 'New'}</Text>
             </View>
-          </>
-        )}
-      </Card>
+          </Card>
+        )
       ) : null}
 
       {/* The summary screen only appears if the trip screen was open at the
@@ -348,17 +357,17 @@ export default function RiderTripDetailsScreen() {
 
       {/* Payment Summary */}
       <Card style={{ marginTop: SPACE[3] }}>
-        <Text style={[TYPE.label, { marginBottom: SPACE[2] }]}>Payment Summary</Text>
+        <Text style={[TYPE.label, { marginBottom: SPACE[2] }]}>Payment summary</Text>
 
         {fareRows.map(([label, value]) => (
           <View key={label} style={styles.paymentRow}>
-            <Text style={TYPE.small}>{label}</Text>
+            <Text style={[TYPE.small, { flexShrink: 1 }]}>{label}</Text>
             <Text style={TYPE.callout}>{value}</Text>
           </View>
         ))}
 
         <View style={styles.totalRow}>
-          <Text style={styles.totalLabel}>Total Paid</Text>
+          <Text style={styles.totalLabel}>Total paid</Text>
           <Text style={styles.totalValue}>{rowMoney(fareTotal + tip)}</Text>
         </View>
       </Card>
@@ -394,7 +403,7 @@ export default function RiderTripDetailsScreen() {
         ) : null}
 
         <Button
-          title="Report an Issue"
+          title="Report an issue"
           icon="warning-outline"
           variant="danger"
           onPress={() => navigation.navigate('ReportIssueScreen', {
@@ -425,14 +434,15 @@ const styles = StyleSheet.create({
     marginTop: SPACE[3],
     minHeight: 87,
   },
-  driverName: { ...TYPE.subhead, fontSize: 17, color: COLORS.midnight },
-  driverRating: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  driverName: { ...TYPE.subhead, color: COLORS.midnight },
+  driverRating: { flexDirection: 'row', alignItems: 'center', gap: SPACE[1], marginLeft: SPACE[2] },
   ratingText: { ...TYPE.callout, color: COLORS.inkSoft },
 
   paymentRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: SPACE[3],
     paddingVertical: SPACE[2],
   },
   totalRow: {

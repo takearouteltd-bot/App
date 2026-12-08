@@ -22,7 +22,9 @@ import {
   Banner,
   Footer,
   ScreenHeader,
+  TYPE,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 
 export default function AddCardScreen({ navigation }) {
   const { confirmSetupIntent } = useStripe();
@@ -69,6 +71,7 @@ export default function AddCardScreen({ navigation }) {
 
       if (error) {
         console.log('Stripe error:', error);
+        haptics.error();
         Alert.alert('Card not added', error.message);
         return;
       }
@@ -80,12 +83,14 @@ export default function AddCardScreen({ navigation }) {
       const saveCard = httpsCallable(functions, 'saveCard');
       await saveCard({ paymentMethodId, cardholderName: cardholderName.trim() });
 
+      haptics.success();
       Alert.alert('Card added', forMembership ? 'This card will be used for your membership.' : 'This card will be used for your rides.', [
         { text: 'Done', onPress: () => navigation.goBack() },
       ]);
     } catch (err) {
       console.log('Add card error:', err);
-      Alert.alert('Card not added', err.message || 'Something went wrong. Please try again.');
+      haptics.error();
+      Alert.alert('Card not added', err.message || 'Nothing was saved. Check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -164,7 +169,8 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: COLORS.surface },
   content: { padding: SPACE[5], paddingBottom: SPACE[8] },
 
-  label: { fontSize: 13, fontWeight: '700', color: COLORS.inkSoft, marginBottom: SPACE[2] },
+  // Matches the kit's Field label above it.
+  label: { ...TYPE.small, fontWeight: '700', color: COLORS.inkSoft, marginBottom: SPACE[2] },
   cardFieldWrap: {
     borderWidth: 1.5,
     borderColor: COLORS.fill,

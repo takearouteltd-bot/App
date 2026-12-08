@@ -21,6 +21,7 @@ import { money } from '../utils/appConfig';
 import { answerChange, isPending, latestChange, secondsLeft } from '../utils/destinationChange';
 import { openNavigation, remainingStops } from '../utils/stops';
 import { ringBriefly, stopJobRing } from '../utils/notifications';
+import { haptics } from '../utils/haptics';
 
 const short = (p) => String(p?.address || '').split(',')[0] || 'the new place';
 
@@ -88,6 +89,7 @@ export default function DestinationChangePopup({ driverId }) {
       const result = await answerChange(rideId, dc.n, accept);
       answered.current = key;
       if (accept) {
+        haptics.success();
         const cash = Number(result?.cashExtraDue) || 0;
         const to = result?.to || dc.to;
         Alert.alert(
@@ -109,6 +111,7 @@ export default function DestinationChangePopup({ driverId }) {
       }
     } catch (error) {
       answered.current = key;
+      haptics.error();
       Alert.alert('That did not go through', error?.message || 'Please try again.');
     } finally {
       setBusy(null);

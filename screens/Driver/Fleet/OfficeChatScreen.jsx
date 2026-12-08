@@ -21,8 +21,9 @@ import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '../../../config/firebase';
 import { Alert } from '../../../components/ui/alert';
 import {
-  COLORS, TYPE, SPACE, RADIUS, SHADOW, ScreenHeader, Loading, EmptyState, formatWhen,
+  COLORS, TYPE, SPACE, RADIUS, SHADOW, ScreenHeader, Loading, EmptyState, SkeletonList, FadeIn, formatWhen,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 
 const call = (name, data) => httpsCallable(functions, name)(data).then((r) => r.data);
 
@@ -65,18 +66,26 @@ export default function OfficeChatScreen() {
   const send = async () => {
     const body = text.trim();
     if (!body) return;
+    haptics.tap();
     setSending(true);
     try {
       await call('messageFleetOffice', { text: body });
       setText('');
     } catch (e) {
-      Alert.alert('Not sent', e?.message?.replace(/^.*?:\s*/, '') || 'Please try again.');
+      haptics.error();
+      Alert.alert('Message not sent', e?.message?.replace(/^.*?:\s*/, '') || 'Check your connection and try again.');
     } finally {
       setSending(false);
     }
   };
 
-  if (fleet === undefined) return <Loading />;
+  if (fleet === undefined) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <Loading />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -90,21 +99,23 @@ export default function OfficeChatScreen() {
           {!fleet ? (
             <EmptyState icon="chatbubbles-outline" title="Not in a fleet" body="Messages with a taxi firm's office appear here once you drive for one." />
           ) : messages === null ? (
-            <Loading />
+            <View style={{ marginTop: SPACE[5] }}>
+              <SkeletonList count={3} lines={2} />
+            </View>
           ) : messages.length === 0 ? (
             <EmptyState icon="chatbubbles-outline" title="No messages yet" body="Write to the office below. They see it on their screen straight away." />
           ) : (
             messages.map((m) => {
               const mine = m.from === 'driver';
               return (
-                <View key={m.id} style={[styles.bubbleWrap, mine ? { alignItems: 'flex-end' } : { alignItems: 'flex-start' }]}>
+                <FadeIn key={m.id} style={[styles.bubbleWrap, mine ? { alignItems: 'flex-end' } : { alignItems: 'flex-start' }]}>
                   <View style={[styles.bubble, mine ? styles.mine : styles.theirs]}>
                     <Text style={[TYPE.body, mine && { color: COLORS.white }]}>{m.text}</Text>
                   </View>
                   <Text style={styles.bubbleMeta}>
                     {mine ? 'You' : m.byName ? `${m.byName}, office` : 'Office'}, {formatWhen(m.createdAt || m.at)}
                   </Text>
-                </View>
+                </FadeIn>
               );
             })
           )}
@@ -115,6 +126,7 @@ export default function OfficeChatScreen() {
               <TextInput
                 style={styles.input}
                 placeholder="Write to the office"
+                accessibilityLabel="Message to the office"
                 placeholderTextColor={COLORS.faint}
                 selectionColor={COLORS.midnight}
                 value={text}
@@ -127,8 +139,10 @@ export default function OfficeChatScreen() {
               style={[styles.sendBtn, !text.trim() && styles.sendBtnDisabled]}
               onPress={send}
               disabled={!text.trim() || sending}
+              hitSlop={4}
               accessibilityRole="button"
-              accessibilityLabel="Send"
+              accessibilityLabel="Send message"
+              accessibilityState={{ disabled: !text.trim() || sending, busy: sending }}
             >
               {sending ? (
                 <ActivityIndicator color={COLORS.lime} />
