@@ -6354,6 +6354,9 @@ const membershipSwitch = require("./membershipSwitch")({
   functions, db, sendPush,
 });
 Object.assign(exports, membershipSwitch.functions);
+// Super admins add and remove admins from the dashboard.
+Object.assign(exports, require("./adminUsers")({functions, admin, db})
+    .functions);
 // A phone customer's number, kept off the ride (customerContact.js).
 const customerContacts = require("./customerContact")({functions, db});
 Object.assign(exports, customerContacts.functions);
