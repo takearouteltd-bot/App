@@ -121,7 +121,10 @@ const offer = await until(async () => { const o = await getDoc(doc(D.db, 'fleetJ
 assert.equal(offer.customer.name, 'Ann Smith'); assert.equal(offer.customer.phone, undefined); assert.equal(offer.dispatch.driverId, d1.user.uid);
 let r1 = (await getDoc(doc(O.db, 'rides', b1.rideId))).data();
 assert.equal(r1.source, 'phone'); assert.equal(r1.riderId, null); assert.equal(r1.dispatch.driverId, d1.user.uid);
-assert.equal(r1.customer.phone, '+447700900999');
+// The number is kept off the ride (the driver reads the ride) in rideContacts.
+assert.equal(r1.customer.phone, '•••999'); assert.equal(r1.customer.hasPhone, true);
+assert.equal((await getDoc(doc(O.db, 'rideContacts', b1.rideId))).data().phone, '+447700900999');
+await assert.rejects(getDoc(doc(D.db, 'rideContacts', b1.rideId)), 'a driver cannot read the customer number');
 const cust = (await getDoc(doc(O.db, 'fleets', created.fleetId, 'customers', '+447700900999'))).data();
 assert.equal(cust.name, 'Ann Smith'); assert.equal(cust.bookings, 1); assert.ok(cust.addresses.length >= 2);
 
@@ -178,6 +181,12 @@ assert.notEqual(re.fare.total, fareBefore, 'priced again'); assert.equal(re.cust
 assert.equal(re.dispatch.leadMinutes, 30);
 assert.ok(Math.abs(re.dispatchAt.toMillis() - (pick4h - 30 * 60000)) < 2000);
 assert.equal(re.collectBy, 'card'); assert.equal(re.notes, 'Two bags', 'the payment is on the job, not in the notes');
+assert.equal(re.customer.phone, '•••555'); assert.equal(re.customer.phoneRev, 0, 'same number: no change recorded');
+await O.call('editFleetBooking', { rideId: be.rideId, customer: { phone: '07700900556', name: 'Eve Adams' } });
+re = (await getDoc(doc(O.db, 'rides', be.rideId))).data();
+const ce = (await getDoc(doc(O.db, 'rideContacts', be.rideId))).data();
+assert.equal(re.customer.phone, '•••556'); assert.equal(re.customer.phoneRev, 1);
+assert.equal(ce.phone, '+447700900556'); assert.equal(ce.prevPhone, '+447700900555');
 assert.ok(re.editedBy && re.editedBy.uid);
 await O.call('editFleetBooking', { rideId: be.rideId, agreedPrice: 70, notes: 'Two bags, one child seat' });
 re = (await getDoc(doc(O.db, 'rides', be.rideId))).data();

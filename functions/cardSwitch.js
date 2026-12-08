@@ -85,6 +85,7 @@ module.exports = (deps) => {
     ensureStripeCustomer, phoneFor, toE164, shared, paymentAlerts} = deps;
   const {HttpsError} = functions.https;
   const {FieldValue, Timestamp} = require("firebase-admin/firestore");
+  const contactsLib = require("./customerContact")({functions, db});
   const out = {};
   const SECRETS = STRIPE_SECRETS.concat(TWILIO_SECRETS || []);
 
@@ -786,7 +787,7 @@ module.exports = (deps) => {
   async function mobileFor(rideId, ride, typed) {
     if (typed) return toE164(typed);
     if (ride.source === "phone") {
-      return toE164(ride.customer && ride.customer.phone);
+      return toE164(await contactsLib.customerPhone(rideId, ride));
     }
     const pf = ride.passengerFor;
     if (pf && pf.hasPhone === true) {

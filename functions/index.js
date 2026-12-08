@@ -6073,7 +6073,8 @@ exports.startMaskedCall = functions
         }
         return phoneFor("riders", ride.riderId);
       };
-      const otherNumber = phoneBooking ? toE164(ride.customer.phone) :
+      const otherNumber = phoneBooking ?
+        toE164(await customerContacts.customerPhone(rideId, ride)) :
         isDriver ?
         await riderNumber() :
         await phoneFor("drivers", ride.driverId);
@@ -6353,6 +6354,9 @@ const membershipSwitch = require("./membershipSwitch")({
   functions, db, sendPush,
 });
 Object.assign(exports, membershipSwitch.functions);
+// A phone customer's number, kept off the ride (customerContact.js).
+const customerContacts = require("./customerContact")({functions, db});
+Object.assign(exports, customerContacts.functions);
 // The server checks a driver tapping Arrived was really at the pickup.
 Object.assign(exports, require("./arrivalCheck")({
   functions, db, loadAppConfig, distanceKm,

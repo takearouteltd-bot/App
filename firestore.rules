@@ -1052,6 +1052,22 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    /* A phone customer's number, kept off the ride so the driver on the
+       job cannot read it (functions/customerContact.js). The same offices
+       as the ride itself: its fleet's staff, and the staff of the fleet
+       whose driver took it. Never drivers. Only the server writes it. */
+    match /rideContacts/{rideId} {
+      allow read: if isAdmin() || (
+        signedIn() && (
+          (resource.data.get("fleetId", null) is string &&
+            fleetStaffOf(resource.data.fleetId)) ||
+          (resource.data.get("driverFleetId", null) is string &&
+            fleetStaffOf(resource.data.driverFleetId))
+        )
+      );
+      allow write: if false;
+    }
+
     /* The follow-on job waiting for a driver on a trip (functions/followOn.js).
        Answered through answerFollowOnJob. */
     match /followOnOffers/{driverId} {

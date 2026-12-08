@@ -74,6 +74,8 @@ module.exports = (deps) => {
   // Numbers the fleet has blocked can't book online either (fleetPhone.js).
   const isBlocked = deps.isBlocked || (async () => false);
   const alerts = require("./paymentAlerts")({functions, db});
+  // The customer's number is in rideContacts (customerContact.js).
+  const contactsLib = require("./customerContact")({functions, db});
   const BLOCKED_TEXT = "Sorry, we can't take online bookings from this " +
     "number. Please call us.";
   const {HttpsError} = functions.https;
@@ -240,10 +242,11 @@ module.exports = (deps) => {
    * Texts the customer about their web booking. Never throws.
    * @param {Object} ride Ride data.
    * @param {string} body Message (the tracking link is added).
+   * @param {string} rideId Ride (its number is in rideContacts).
    * @return {Promise<boolean>} Sent.
    */
-  async function textCustomer(ride, body) {
-    const phone = ride.customer && ride.customer.phone;
+  async function textCustomer(ride, body, rideId) {
+    const phone = await contactsLib.customerPhone(rideId || "-", ride);
     if (!isUkMobile(phone)) return false;
     const fleetSnap = await db.collection("fleets").doc(ride.fleetId).get()
         .catch(() => null);
@@ -528,7 +531,7 @@ module.exports = (deps) => {
 
         if (!online) {
           const ride = (await rideRef.get()).data();
-          await textCustomer(ride, bookedText(ride));
+          await textCustomer(ride, bookedText(ride), result.rideId);
           return {rideId: result.rideId, trackToken, status: result.status};
         }
 
@@ -592,7 +595,8 @@ module.exports = (deps) => {
         held ? {"webPayment.intentId": pi.id} : {}));
     if (held) {
       await textCustomer(ride, "your booking was cancelled before your " +
-        "payment went through, so the hold on your card has been released.");
+        "payment went through, so the hold on your card has been released.",
+      rideId);
     }
   }
 
@@ -635,7 +639,7 @@ module.exports = (deps) => {
         }));
         return true;
       });
-      if (moved) await textCustomer(ride, bookedText(ride));
+      if (moved) await textCustomer(ride, bookedText(ride), rideId);
       return later ? "scheduled" : "dispatching";
     }
     const expired = cs.status === "expired" ||
@@ -658,7 +662,7 @@ module.exports = (deps) => {
         const snap = await db.collection("rides").doc(rideId).get();
         const ride = snap.exists ? snap.data() : null;
         if (!ride || ride.channel !== "web" || !ride.customer ||
-            ride.customer.phone !== session.phone) {
+            await contactsLib.customerPhone(rideId, ride) !== session.phone) {
           throw new HttpsError("not-found", "Booking not found.");
         }
         const status = await settlePayment(rideId);
@@ -1071,10 +1075,11 @@ module.exports = (deps) => {
               String(dv.registrationNumber).toUpperCase() : null]
               .filter(Boolean).join(" ");
           await textCustomer(after, `${who} is on the way` +
-            `${car ? ` in a ${car}` : ""}. Track: ${trackUrl(after)}`);
+            `${car ? ` in a ${car}` : ""}. Track: ${trackUrl(after)}`,
+          rideId);
         } else if (after.status === "arrived") {
           await textCustomer(after, "your driver is outside. " +
-            `Track: ${trackUrl(after)}`);
+            `Track: ${trackUrl(after)}`, rideId);
         } else if (after.status === "completed" && wp.status === "authorised" &&
             wp.intentId) {
           await takePayment(rideId, after);
@@ -1092,11 +1097,11 @@ module.exports = (deps) => {
             await textCustomer(after, "sorry, your booking was cancelled." +
               `${wp.status === "authorised" ? " The hold on your card " +
                 "has been released." : ""} Please call us if you still ` +
-              "need a taxi.");
+              "need a taxi.", rideId);
           } else if (after.cancelledBy === "customer") {
             await textCustomer(after, "your booking is cancelled." +
               `${wp.status === "authorised" ? " The hold on your card " +
-                "has been released." : ""}`);
+                "has been released." : ""}`, rideId);
           }
           if (before.status === "payment_pending") {
             await releaseLateHold(rideId, after).catch((error) =>
