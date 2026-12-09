@@ -9,7 +9,8 @@ import { collection, onSnapshot, orderBy, query, where } from 'firebase/firestor
 import { auth, db } from '../../config/firebase';
 import { money } from '../../utils/appConfig';
 import {
-  COLORS, TYPE, SPACE, ScreenHeader, Card, StatusPill, RouteLine, EmptyState, Loading, Chip,
+  COLORS, TYPE, SPACE, ScreenHeader, Card, StatusPill, RouteLine, EmptyState, SkeletonList, Chip,
+  Button, FadeIn,
 } from '../ui/kit';
 import { distanceText } from '../../utils/routes';
 import { ukWhen } from '../../utils/bookLater';
@@ -70,9 +71,10 @@ function TripRow({ trip, role, onPress }) {
   const feeCharged = cancelled && role !== 'driver' ? Number(trip.cancellationFee) || 0 : 0;
   const amount = feeCharged || (trip.fare?.finalTotal ?? trip.fare?.total ?? trip.fareEstimate ?? 0);
   return (
+    <FadeIn>
     <Card onPress={onPress} style={styles.card}>
       <View style={styles.top}>
-        <Text style={TYPE.small}>
+        <Text style={[TYPE.small, styles.when]} numberOfLines={1}>
           {trip.status === 'scheduled' && trip.pickupAt
             ? `Pickup ${ukWhen(trip.pickupAt.toMillis ? trip.pickupAt.toMillis() : Number(trip.pickupAt))}`
             : whenLabel(tripDate(trip))}
@@ -90,7 +92,7 @@ function TripRow({ trip, role, onPress }) {
       />
 
       <View style={styles.bottom}>
-        <Text style={TYPE.small}>
+        <Text style={[TYPE.small, styles.when]} numberOfLines={1}>
           {trip.route?.distanceKm ? distanceText(trip.route.distanceKm) : ''}
           {trip.route?.durationMinutes ? `, ${Math.ceil(trip.route.durationMinutes)} min` : ''}
         </Text>
@@ -101,6 +103,7 @@ function TripRow({ trip, role, onPress }) {
         </Text>
       </View>
     </Card>
+    </FadeIn>
   );
 }
 
@@ -190,21 +193,26 @@ export default function TripsList({ role = 'rider' }) {
         }
         ListEmptyComponent={
           trips === null ? (
-            <Loading />
+            <SkeletonList count={4} lines={3} />
           ) : (
             <EmptyState
               icon={error ? 'cloud-offline-outline' : 'car-outline'}
               title={error ? 'Trips could not load' : 'No trips here yet'}
               body={
                 error === 'index'
-                  ? 'The trips index is still building in Firebase. Try again in a few minutes.'
+                  ? 'Your trip history is still being set up. Try again in a few minutes.'
                   : error
-                  ? 'Check your connection and try again.'
+                  ? 'Check your connection, then open this screen again.'
                   : filter === 'all'
                   ? role === 'driver'
                     ? 'Trips you complete will show here.'
                     : 'Trips you book will show here.'
-                  : 'No trips in this period. Try All.'
+                  : 'No trips in this period. Older trips are under All.'
+              }
+              action={
+                !error && filter !== 'all' ? (
+                  <Button title="Show all trips" variant="secondary" onPress={() => setFilter('all')} />
+                ) : null
               }
             />
           )
@@ -222,11 +230,12 @@ const styles = StyleSheet.create({
   card: { marginBottom: SPACE[3] },
   top: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    marginBottom: SPACE[3],
+    gap: SPACE[3], marginBottom: SPACE[3],
   },
+  when: { flex: 1, minWidth: 0 },
   bottom: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    marginTop: SPACE[4], paddingTop: SPACE[3],
+    gap: SPACE[3], marginTop: SPACE[4], paddingTop: SPACE[3],
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.line,
   },
 });

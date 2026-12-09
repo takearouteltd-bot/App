@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { Text, TextInput } from "../../../components/ui/Text";
 import { Alert } from "../../../components/ui/alert";
-import MapView, { Marker } from "react-native-maps";
+import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute } from "@react-navigation/native";
 import * as Location from "expo-location";
@@ -30,6 +30,8 @@ import {
   Button,
 } from '../../../components/ui/kit';
 import { GOOGLE_MAPS_API_KEY, PLACES_NEW_PROPS, placeCoords } from '../../../config/maps';
+import { PASSENGER_MAP_STYLE } from '../../../utils/passengerMapStyle';
+import { haptics } from '../../../utils/haptics';
 
 const PLACE_TYPES = {
   home: { icon: "home", label: "Home" },
@@ -97,7 +99,7 @@ export default function MapPickerScreen() {
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== "granted") {
-        Alert.alert("Permission Denied", "Location permission is required");
+        Alert.alert("Location is off", "Allow location for TakeARoute to centre the map on you, or search for the address instead.");
         setGettingGPS(false);
         return;
       }
@@ -238,12 +240,12 @@ export default function MapPickerScreen() {
 
   const handleSave = async () => {
     if (!selectedLocation) {
-      Alert.alert("Error", "Please select a location on the map");
+      Alert.alert("Pick a place first", "Tap the map or search for an address.");
       return;
     }
 
     if (!placeName.trim()) {
-      Alert.alert("Error", "Please give this place a name");
+      Alert.alert("Name needed", "Give this place a name.");
       return;
     }
 
@@ -262,12 +264,14 @@ export default function MapPickerScreen() {
         updatedAt: serverTimestamp(),
       });
 
-      Alert.alert("Success", "Place saved successfully", [
+      haptics.success();
+      Alert.alert("Place saved", `${placeName.trim()} is in your saved places.`, [
         { text: "OK", onPress: () => navigation.goBack() },
       ]);
     } catch (error) {
       console.error("Save error:", error);
-      Alert.alert("Error", "Failed to save place");
+      haptics.error();
+      Alert.alert("Place not saved", "Check your connection and try again.");
       setSaving(false);
     }
   };
@@ -277,6 +281,7 @@ export default function MapPickerScreen() {
       style={styles.predictionItem}
       onPress={() => selectPrediction(item)}
       accessibilityRole="button"
+      accessibilityLabel={item.description || item.structured_formatting?.main_text}
     >
       <View style={styles.predictionIcon}>
         <Ionicons name="location-outline" size={18} color={COLORS.midnight} />
@@ -299,6 +304,8 @@ export default function MapPickerScreen() {
     >
       {/* Map */}
       <MapView
+        provider={PROVIDER_GOOGLE}
+        customMapStyle={PASSENGER_MAP_STYLE}
         ref={mapRef}
         style={styles.map}
         initialRegion={START_REGION}
@@ -336,7 +343,8 @@ export default function MapPickerScreen() {
               style={styles.searchInput}
               value={searchQuery}
               onChangeText={searchPlaces}
-              placeholder="Search address, postcode..."
+              placeholder="Search address or postcode"
+              accessibilityLabel="Search for an address or postcode"
               placeholderTextColor={COLORS.faint}
               selectionColor={COLORS.midnight}
             />
@@ -369,7 +377,7 @@ export default function MapPickerScreen() {
       {/* GPS Button */}
       <View style={styles.gps}>
         {gettingGPS ? (
-          <View style={styles.gpsBusy}>
+          <View style={styles.gpsBusy} accessible accessibilityLabel="Finding your location">
             <ActivityIndicator size="small" color={COLORS.midnight} />
           </View>
         ) : (
@@ -401,7 +409,8 @@ export default function MapPickerScreen() {
           left="bookmark-outline"
           value={placeName}
           onChangeText={setPlaceName}
-          placeholder="Place name (e.g., Home, Office)"
+          placeholder="Place name, for example Gym"
+          accessibilityLabel="Place name"
           style={{ marginBottom: SPACE[3] }}
         />
 
@@ -419,7 +428,7 @@ export default function MapPickerScreen() {
 
         {/* Save Button */}
         <Button
-          title="Save Place"
+          title="Save place"
           icon="checkmark"
           onPress={handleSave}
           loading={saving}

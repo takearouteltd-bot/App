@@ -9,7 +9,7 @@
    Outside the app the request rings on the job-ring channel; tapping it
    brings the app back with this on top. */
 import React, { useEffect, useRef, useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Text } from './ui/Text';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,8 +19,9 @@ import { Alert } from './ui/alert';
 import { Button, COLORS, RADIUS, SPACE, TYPE } from './ui/kit';
 import { money } from '../utils/appConfig';
 import { answerChange, isPending, latestChange, secondsLeft } from '../utils/destinationChange';
-import { navigationUrl, remainingStops } from '../utils/stops';
+import { openNavigation, remainingStops } from '../utils/stops';
 import { ringBriefly, stopJobRing } from '../utils/notifications';
+import { haptics } from '../utils/haptics';
 
 const short = (p) => String(p?.address || '').split(',')[0] || 'the new place';
 
@@ -88,6 +89,7 @@ export default function DestinationChangePopup({ driverId }) {
       const result = await answerChange(rideId, dc.n, accept);
       answered.current = key;
       if (accept) {
+        haptics.success();
         const cash = Number(result?.cashExtraDue) || 0;
         const to = result?.to || dc.to;
         Alert.alert(
@@ -100,7 +102,7 @@ export default function DestinationChangePopup({ driverId }) {
             {
               text: 'Open in Maps',
               onPress: () =>
-                Linking.openURL(navigationUrl(to, remainingStops(ride))).catch(() =>
+                openNavigation(to, remainingStops(ride)).catch(() =>
                   Alert.alert('Could not open maps', 'No maps app is available.')
                 ),
             },
@@ -109,6 +111,7 @@ export default function DestinationChangePopup({ driverId }) {
       }
     } catch (error) {
       answered.current = key;
+      haptics.error();
       Alert.alert('That did not go through', error?.message || 'Please try again.');
     } finally {
       setBusy(null);

@@ -6,7 +6,7 @@ import { getAuth } from "firebase/auth";
 import { doc, getDoc, getFirestore } from "firebase/firestore";
 import {
   COLORS, TYPE, SPACE, RADIUS,
-  Screen, ScreenHeader, Section, Card, RowGroup, StatRow, StatusPill, Loading,
+  Screen, ScreenHeader, Section, Card, RowGroup, StatRow, StatusPill, SkeletonList, Banner, FadeIn,
 } from '../../../components/ui/kit';
 import { VEHICLE_CLASSES } from '../../../constants/vehicleClasses';
 
@@ -31,6 +31,7 @@ export default function VehicleInformationScreen({ navigation }) {
   const [driver, setDriver] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const fetchVehicleInfo = async () => {
     if (!user?.uid) {
@@ -47,8 +48,10 @@ export default function VehicleInformationScreen({ navigation }) {
       } else {
         setDriver(null);
       }
+      setFailed(false);
     } catch (error) {
       console.error("Error fetching vehicle information:", error);
+      setFailed(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -81,8 +84,8 @@ export default function VehicleInformationScreen({ navigation }) {
 
   if (loading) {
     return (
-      <Screen scroll={false}>
-        <Loading />
+      <Screen>
+        <SkeletonList count={3} lines={3} />
       </Screen>
     );
   }
@@ -93,19 +96,30 @@ export default function VehicleInformationScreen({ navigation }) {
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.midnight} colors={[COLORS.midnight]} />
       }
     >
-      <ScreenHeader title="Vehicle Information" onBack={() => navigation.goBack()} />
+      <ScreenHeader title="Vehicle information" onBack={() => navigation.goBack()} />
 
+      {failed ? (
+        <View style={{ marginTop: SPACE[4] }}>
+          <Banner
+            tone="warning"
+            title="Your vehicle details did not load"
+            body="Check your connection, then pull down to try again."
+          />
+        </View>
+      ) : null}
+
+      <FadeIn>
       <Card tone="dark" style={styles.hero}>
         <View style={styles.heroTopRow}>
           <View style={styles.heroIconWrap}>
             <MaterialCommunityIcons name={heroIcon} size={30} color={COLORS.lime} />
           </View>
           <View style={styles.heroBadge}>
-            <Text style={styles.heroBadgeText}>{heroLabel}</Text>
+            <Text style={styles.heroBadgeText} numberOfLines={1}>{heroLabel}</Text>
           </View>
         </View>
-        <Text style={styles.heroTitle}>{formatValue(makeModel, "Vehicle not set")}</Text>
-        <Text style={styles.heroSubtitle}>{formatValue(registration, "No registration added")}</Text>
+        <Text style={styles.heroTitle} numberOfLines={2}>{formatValue(makeModel, "Vehicle not set")}</Text>
+        <Text style={styles.heroSubtitle} numberOfLines={1}>{formatValue(registration, "No registration added")}</Text>
         <Text style={styles.heroDescription}>{heroDescription}</Text>
         <StatRow
           tone="onDark"
@@ -118,7 +132,7 @@ export default function VehicleInformationScreen({ navigation }) {
         />
       </Card>
 
-      <Section title="Ride Category">
+      <Section title="Ride category">
         <Card>
           <View style={styles.categoryHeader}>
             <View style={styles.categoryIconWrap}>
@@ -137,13 +151,13 @@ export default function VehicleInformationScreen({ navigation }) {
         </Card>
       </Section>
 
-      <Section title="Vehicle Details">
+      <Section title="Vehicle details">
         <RowGroup
           items={[
-            { icon: "car-outline", iconColor: COLORS.midnight, title: "Make & Model", detail: formatValue(makeModel) },
+            { icon: "car-outline", iconColor: COLORS.midnight, title: "Make and model", detail: formatValue(makeModel) },
             { icon: "card-outline", iconColor: COLORS.midnight, title: "Registration", detail: formatValue(registration) },
             { icon: "calendar-outline", iconColor: COLORS.midnight, title: "Year", detail: formatValue(year) },
-            { icon: "pricetag-outline", iconColor: COLORS.midnight, title: "Ride Category", detail: formatValue(heroLabel) },
+            { icon: "pricetag-outline", iconColor: COLORS.midnight, title: "Ride category", detail: formatValue(heroLabel) },
             { icon: "people-outline", iconColor: COLORS.midnight, title: "Seats", detail: formatValue(seats) },
           ]}
         />
@@ -153,7 +167,7 @@ export default function VehicleInformationScreen({ navigation }) {
         <Card>
           <StatusPill
             status={driver?.approved ? "approved" : driver?.onboardingStatus === "rejected" ? "rejected" : "pending"}
-            label={driver?.approved ? "Approved Vehicle" : driver?.onboardingStatus === "rejected" ? "Not approved" : "Pending Review"}
+            label={driver?.approved ? "Approved vehicle" : driver?.onboardingStatus === "rejected" ? "Not approved" : "Waiting for review"}
             dot
           />
           <Text style={[TYPE.body, { color: COLORS.muted, marginTop: SPACE[3] }]}>
@@ -169,6 +183,7 @@ export default function VehicleInformationScreen({ navigation }) {
           </Text>
         </Card>
       </Section>
+      </FadeIn>
     </Screen>
   );
 }
@@ -190,12 +205,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   heroBadge: {
+    flexShrink: 1,
+    marginLeft: SPACE[3],
     backgroundColor: COLORS.lime,
     paddingHorizontal: SPACE[3],
     paddingVertical: SPACE[2],
     borderRadius: RADIUS.pill,
   },
-  heroBadgeText: { color: COLORS.midnight, fontSize: 12, fontWeight: "800" },
+  heroBadgeText: { ...TYPE.caption, color: COLORS.midnight, fontWeight: "800" },
   heroTitle: { ...TYPE.heading, color: COLORS.white },
   heroSubtitle: { ...TYPE.callout, color: COLORS.lime, marginTop: SPACE[1] },
   heroDescription: { ...TYPE.small, color: COLORS.onDark, marginTop: SPACE[2] },

@@ -5,7 +5,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from './ui/Text';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACE } from './ui/kit';
+import { COLORS, RADIUS, SPACE, TYPE } from './ui/kit';
 
 export default function PaymentTypeBanner({ method, collectBy, account, style }) {
   const cash = method === 'cash';
@@ -13,6 +13,7 @@ export default function PaymentTypeBanner({ method, collectBy, account, style })
   if (collectBy === 'account') {
     return (
       <View
+        accessible
         style={[styles.banner, styles.card, style]}
         accessibilityLabel={`Account job for ${account?.company || 'a client'}. Do not take payment.`}
       >
@@ -26,6 +27,7 @@ export default function PaymentTypeBanner({ method, collectBy, account, style })
   if (collectBy === 'online') {
     return (
       <View
+        accessible
         style={[styles.banner, styles.card, style]}
         accessibilityLabel="Paid online. Do not take payment."
       >
@@ -40,6 +42,7 @@ export default function PaymentTypeBanner({ method, collectBy, account, style })
   if (terminal) {
     return (
       <View
+        accessible
         style={[styles.banner, styles.cash, style]}
         accessibilityLabel="Card job. Take the fare on your own card terminal."
       >
@@ -51,6 +54,7 @@ export default function PaymentTypeBanner({ method, collectBy, account, style })
   }
   return (
     <View
+      accessible
       style={[styles.banner, cash ? styles.cash : styles.card, style]}
       accessibilityLabel={cash ? 'Cash job. Collect the fare from the passenger.' : 'Card job. Paid in the app.'}
     >
@@ -82,5 +86,5 @@ const styles = StyleSheet.create({
   cash: { backgroundColor: COLORS.amberSoft, borderColor: '#FCD34D' },
   card: { backgroundColor: COLORS.limeSoft, borderColor: COLORS.limeLine },
   title: { fontSize: 14, fontWeight: '800', letterSpacing: 0.8 },
-  detail: { flex: 1, fontSize: 13, color: COLORS.inkSoft },
+  detail: { ...TYPE.small, flex: 1, color: COLORS.inkSoft },
 });

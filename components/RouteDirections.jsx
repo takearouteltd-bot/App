@@ -52,5 +52,7 @@ export default function RouteDirections({
   }, [key]); // `key` captures every coordinate that matters.
 
   if (coordinates.length < 2) return null;
-  return <Polyline coordinates={coordinates} strokeWidth={strokeWidth} strokeColor={strokeColor} />;
+  // Rounded ends and joins: the route reads as one smooth line, not a chain
+  // of jagged segments (Dec 2026 polish, phase 4).
+  return <Polyline coordinates={coordinates} strokeWidth={strokeWidth} strokeColor={strokeColor} lineCap="round" lineJoin="round" />;
 }

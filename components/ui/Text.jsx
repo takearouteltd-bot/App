@@ -52,14 +52,19 @@ function withFont(style, nested) {
   return { ...rest, fontFamily: fontFor(fontWeight) };
 }
 
-export const Text = forwardRef(function Text({ style, ...props }, ref) {
+/* Large system text is honoured, up to a point: past 1.35x the fixed-size
+   panels over the map (job offers, the trip sheet) stop fitting and the
+   buttons are pushed off screen. A screen can still pass its own limit. */
+const MAX_SCALE = 1.35;
+
+export const Text = forwardRef(function Text({ style, maxFontSizeMultiplier = MAX_SCALE, ...props }, ref) {
   const nested = useContext(InText);
-  const text = <RNText ref={ref} {...props} style={withFont(style, nested)} />;
+  const text = <RNText ref={ref} maxFontSizeMultiplier={maxFontSizeMultiplier} {...props} style={withFont(style, nested)} />;
   return nested ? text : <InText.Provider value>{text}</InText.Provider>;
 });
 
-export const TextInput = forwardRef(function TextInput({ style, ...props }, ref) {
-  return <RNTextInput ref={ref} {...props} style={withFont(style, false)} />;
+export const TextInput = forwardRef(function TextInput({ style, maxFontSizeMultiplier = MAX_SCALE, ...props }, ref) {
+  return <RNTextInput ref={ref} maxFontSizeMultiplier={maxFontSizeMultiplier} {...props} style={withFont(style, false)} />;
 });
 
 export default Text;

@@ -23,6 +23,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { Button, COLORS, RADIUS, SPACE, TYPE } from '../ui/kit';
 import { isPdfUpload } from '../../helpers/uploadPicker';
+import { haptics } from '../../utils/haptics';
 import { confirmLeaveSignup } from '../../utils/leaveSignup';
 
 /* The journey, in order. `route` is the screen name in DriverOnboardingStack. */
@@ -121,7 +122,7 @@ export function OnboardingFrame({ step, title, subtitle, action, children, foote
 /* Five segments: done ones lime, this one white, the rest faint. */
 function Progress({ step }) {
   return (
-    <View style={styles.progress} accessibilityLabel={`Step ${step} of ${DRIVER_STEPS.length}`}>
+    <View style={styles.progress} accessible accessibilityLabel={`Step ${step} of ${DRIVER_STEPS.length}`}>
       {DRIVER_STEPS.map((s, i) => (
         <View
           key={s.route}
@@ -206,7 +207,10 @@ export function ChoiceCard({ title, detail, meta, icon, selected, onPress, style
   return (
     <TouchableOpacity
       style={[styles.choice, selected && styles.choiceSelected, style]}
-      onPress={onPress}
+      onPress={(e) => {
+        if (!selected) haptics.select();
+        if (onPress) onPress(e);
+      }}
       activeOpacity={0.85}
       accessibilityRole="radio"
       accessibilityState={{ selected: !!selected }}
@@ -220,7 +224,7 @@ export function ChoiceCard({ title, detail, meta, icon, selected, onPress, style
         <Text style={styles.choiceTitle}>{title}</Text>
         {detail ? <Text style={styles.choiceDetail}>{detail}</Text> : null}
       </View>
-      {meta ? <Text style={styles.choiceMeta}>{meta}</Text> : null}
+      {meta ? <Text style={styles.choiceMeta} numberOfLines={1}>{meta}</Text> : null}
       <Ionicons
         name={selected ? 'radio-button-on' : 'radio-button-off'}
         size={22}
@@ -240,7 +244,10 @@ export function ConsentRow({ checked, onToggle, text, link, joiner, link2, suffi
   return (
     <TouchableOpacity
       style={styles.consent}
-      onPress={onToggle}
+      onPress={(e) => {
+        haptics.select();
+        if (onToggle) onToggle(e);
+      }}
       activeOpacity={0.8}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: !!checked }}
@@ -251,14 +258,14 @@ export function ConsentRow({ checked, onToggle, text, link, joiner, link2, suffi
       <Text style={styles.consentText}>
         {text}
         {link ? (
-          <Text style={styles.consentLink} onPress={link.onPress} suppressHighlighting>
+          <Text style={styles.consentLink} onPress={link.onPress} suppressHighlighting accessibilityRole="link">
             {link.label}
           </Text>
         ) : null}
         {link2 ? (
           <>
             {joiner || ' and the '}
-            <Text style={styles.consentLink} onPress={link2.onPress} suppressHighlighting>
+            <Text style={styles.consentLink} onPress={link2.onPress} suppressHighlighting accessibilityRole="link">
               {link2.label}
             </Text>
           </>
@@ -295,7 +302,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.12)',
     justifyContent: 'center',
   },
-  stepPillText: { fontSize: 12, fontWeight: '700', color: COLORS.white, letterSpacing: 0.3 },
+  stepPillText: { ...TYPE.caption, fontWeight: '700', color: COLORS.white, letterSpacing: 0.3 },
 
   progress: { flexDirection: 'row', gap: 6, marginTop: SPACE[5] },
   segment: { flex: 1, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.16)' },

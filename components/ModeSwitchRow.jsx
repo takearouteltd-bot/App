@@ -11,7 +11,8 @@ import { Text } from './ui/Text';
 import { Ionicons } from '@expo/vector-icons';
 import { Alert } from './ui/alert';
 import { useFocusEffect } from '@react-navigation/native';
-import { COLORS, RADIUS, SPACE } from './ui/kit';
+import { COLORS, RADIUS, SPACE, TYPE } from './ui/kit';
+import { haptics } from '../utils/haptics';
 import { describeMode, loadModeRecord, otherMode, switchMode } from '../utils/modeSwitch';
 
 export default function ModeSwitchRow({ uid, currentRole }) {
@@ -51,7 +52,8 @@ export default function ModeSwitchRow({ uid, currentRole }) {
       // App.js's users/{uid} listener takes it from here.
     } catch (error) {
       if (alive.current) setSwitching(false);
-      Alert.alert('Cannot switch yet', error?.message || 'Please try again.');
+      haptics.error();
+      Alert.alert('Cannot switch yet', error?.message || 'Check your connection and try again.');
     }
   }, [uid, target]);
 
@@ -80,6 +82,8 @@ export default function ModeSwitchRow({ uid, currentRole }) {
       activeOpacity={0.85}
       accessibilityRole="button"
       accessibilityLabel={copy.title}
+      accessibilityHint={switching ? undefined : copy.detail}
+      accessibilityState={{ busy: switching }}
     >
       <Ionicons name={icon} size={22} color={COLORS.lime} />
       <View style={{ flex: 1 }}>
@@ -104,6 +108,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACE[5],
   },
   title: { color: COLORS.lime, fontSize: 17, fontWeight: '800', letterSpacing: 1.2 },
-  detail: { color: COLORS.faint, fontSize: 13, marginTop: 2 },
+  detail: { ...TYPE.small, color: COLORS.onDark, marginTop: 2 },
   detailPending: { color: '#FCD34D' },
 });

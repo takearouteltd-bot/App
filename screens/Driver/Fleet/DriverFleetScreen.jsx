@@ -8,6 +8,7 @@
 // fares and membership, and leave here themselves).
 // Server side: functions/fleet.js.
 import React, { useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { Text } from '../../../components/ui/Text';
 import { getAuth } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -16,8 +17,9 @@ import { db, functions } from '../../../config/firebase';
 import { Alert } from '../../../components/ui/alert';
 import {
   TYPE, SPACE,
-  Screen, ScreenHeader, Section, Card, Banner, Button, Field, Loading,
+  Screen, ScreenHeader, Section, Card, Banner, Button, Field, SkeletonList, FadeIn,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 
 const call = (name, data) => httpsCallable(functions, name)(data).then((r) => r.data);
 
@@ -38,13 +40,23 @@ export default function DriverFleetScreen({ navigation }) {
       const result = await call(name, data);
       if (done) done(result);
     } catch (error) {
-      Alert.alert('Something went wrong', error?.message || 'Please try again.');
+      haptics.error();
+      Alert.alert('That did not go through', error?.message || 'Check your connection and try again.');
     } finally {
       setWorking(false);
     }
   };
 
-  if (driver === undefined) return <Loading label="Loading" />;
+  if (driver === undefined) {
+    return (
+      <Screen>
+        <ScreenHeader title="Fleet" subtitle="Drive for a taxi firm on TakeARoute" />
+        <View style={{ marginTop: SPACE[5] }}>
+          <SkeletonList count={2} lines={3} />
+        </View>
+      </Screen>
+    );
+  }
 
   const invite = driver?.fleetInvite;
   const request = driver?.fleetRequest;
@@ -67,10 +79,11 @@ export default function DriverFleetScreen({ navigation }) {
     <Screen>
       <ScreenHeader title="Fleet" subtitle="Drive for a taxi firm on TakeARoute" />
 
+      <FadeIn>
       {driver?.fleetId ? (
         <Section title="Your fleet">
           <Card>
-            <Text style={TYPE.heading}>{driver.fleetName || 'Your fleet'}</Text>
+            <Text style={TYPE.heading} numberOfLines={2}>{driver.fleetName || 'Your fleet'}</Text>
             <Text style={[TYPE.small, { marginTop: SPACE[1] }]}>{selfEmployed ? 'Self-employed, own car' : 'Company car driver'}</Text>
             {selfEmployed ? (
               <Text style={[TYPE.body, { marginTop: SPACE[2] }]}>
@@ -87,8 +100,8 @@ export default function DriverFleetScreen({ navigation }) {
                 </Text>
               </>
             )}
-            <Button title="Messages with the office" onPress={() => navigation.navigate('OfficeChat')} style={{ marginTop: SPACE[4] }} />
-            <Button title="My statement" variant="secondary" onPress={() => navigation.navigate('DriverStatement')} style={{ marginTop: SPACE[4] }} />
+            <Button title="Messages with the office" icon="chatbubbles-outline" onPress={() => navigation.navigate('OfficeChat')} style={{ marginTop: SPACE[4] }} />
+            <Button title="My statement" icon="document-text-outline" variant="secondary" onPress={() => navigation.navigate('DriverStatement')} style={{ marginTop: SPACE[4] }} />
             {selfEmployed ? (
               <Button title="Leave fleet" variant="secondary" loading={working} onPress={leave} style={{ marginTop: SPACE[4] }} />
             ) : null}
@@ -149,6 +162,7 @@ export default function DriverFleetScreen({ navigation }) {
               autoCorrect={false}
               maxLength={8}
               placeholder="For example ABC234"
+              hint="Your fleet's office can give you this."
             />
             <Button
               title="Send request"
@@ -164,6 +178,7 @@ export default function DriverFleetScreen({ navigation }) {
           </Card>
         </Section>
       ) : null}
+      </FadeIn>
     </Screen>
   );
 }

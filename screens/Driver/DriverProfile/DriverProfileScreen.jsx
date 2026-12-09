@@ -31,8 +31,10 @@ import {
   StatRow,
   Avatar,
   PresenceDot,
-  Loading,
+  SkeletonList,
+  FadeIn,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 import ModeSwitchRow from '../../../components/ModeSwitchRow';
 import SelectField from '../../../components/ui/SelectField';
 import { useCities } from '../../../utils/cities';
@@ -70,7 +72,8 @@ export default function DriverProfileScreen() {
     try {
       await setDoc(doc(db, "drivers", user.uid), update, { merge: true });
     } catch (error) {
-      Alert.alert("Could not change city", "Please try again.");
+      haptics.error();
+      Alert.alert("Could not change city", "Check your connection and try again.");
     }
   };
 
@@ -88,9 +91,10 @@ export default function DriverProfileScreen() {
       return;
     }
     const next = on ? ticked.filter((t) => t !== id) : [...ticked, id];
-    setDoc(doc(db, "drivers", user.uid), { jobTypes: next }, { merge: true }).catch(() =>
-      Alert.alert("Could not change it", "Please try again.")
-    );
+    setDoc(doc(db, "drivers", user.uid), { jobTypes: next }, { merge: true }).catch(() => {
+      haptics.error();
+      Alert.alert("Could not change it", "Check your connection and try again.");
+    });
   };
 
   // Cash jobs on or off (drivers.cashJobs; off means no cash offers).
@@ -98,9 +102,10 @@ export default function DriverProfileScreen() {
   const toggleCash = () => {
     if (!user?.uid) return;
     const save = () =>
-      setDoc(doc(db, "drivers", user.uid), { cashJobs: !cashOn }, { merge: true }).catch(() =>
-        Alert.alert("Could not change it", "Please try again.")
-      );
+      setDoc(doc(db, "drivers", user.uid), { cashJobs: !cashOn }, { merge: true }).catch(() => {
+        haptics.error();
+        Alert.alert("Could not change it", "Check your connection and try again.");
+      });
     if (!cashOn) return save();
     Alert.alert(
       "Turn cash jobs off?",
@@ -116,9 +121,10 @@ export default function DriverProfileScreen() {
   const fareLabel = (n) => (n ? `${currencySymbol()}${n} or more` : "Any fare");
   const saveMinJobFare = (value) => {
     if (!user?.uid) return;
-    setDoc(doc(db, "drivers", user.uid), { minJobFare: value || null }, { merge: true }).catch(() =>
-      Alert.alert("Could not change it", "Please try again.")
-    );
+    setDoc(doc(db, "drivers", user.uid), { minJobFare: value || null }, { merge: true }).catch(() => {
+      haptics.error();
+      Alert.alert("Could not change it", "Check your connection and try again.");
+    });
   };
 
   // The last membership bought, under Membership (utils/membership.js).
@@ -128,9 +134,10 @@ export default function DriverProfileScreen() {
   const followOnOn = driver?.followOnJobs !== false;
   const toggleFollowOn = () => {
     if (!user?.uid) return;
-    setDoc(doc(db, "drivers", user.uid), { followOnJobs: !followOnOn }, { merge: true }).catch(() =>
-      Alert.alert("Could not change it", "Please try again.")
-    );
+    setDoc(doc(db, "drivers", user.uid), { followOnJobs: !followOnOn }, { merge: true }).catch(() => {
+      haptics.error();
+      Alert.alert("Could not change it", "Check your connection and try again.");
+    });
   };
 
   useEffect(() => {
@@ -173,7 +180,8 @@ export default function DriverProfileScreen() {
       // Offline, or the listener outliving sign-out: nothing to tell the driver.
       if (error?.code === "unavailable" || error?.code === "permission-denied") return;
       console.error("Error fetching driver data:", error);
-      Alert.alert("Error", "Failed to load profile data.");
+      haptics.error();
+      Alert.alert("Profile did not load", "Check your connection, then pull down to try again.");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -190,10 +198,10 @@ export default function DriverProfileScreen() {
   };
 
   const handleLogout = () => {
-    Alert.alert("Sign Out", "Are you sure you want to sign out?", [
+    Alert.alert("Sign out?", "You can sign back in at any time.", [
       { text: "Cancel", style: "cancel" },
       {
-        text: "Sign Out",
+        text: "Sign out",
         style: "destructive",
         onPress: async () => {
           setLoggingOut(true);
@@ -202,7 +210,8 @@ export default function DriverProfileScreen() {
             // this phone does not receive this one's job alerts.
             await signOutEverywhere();
           } catch (error) {
-            Alert.alert("Error", "Failed to sign out. Please try again.");
+            haptics.error();
+            Alert.alert("Could not sign out", "Check your connection and try again.");
             setLoggingOut(false);
           }
         },
@@ -212,7 +221,7 @@ export default function DriverProfileScreen() {
 
   // Year they joined, e.g. "2026". Used in the facts row.
   const formatMemberSince = (timestamp) => {
-    if (!timestamp) return "—";
+    if (!timestamp) return "New";
     const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
     return String(date.getFullYear());
   };
@@ -233,8 +242,8 @@ export default function DriverProfileScreen() {
 
   if (loading) {
     return (
-      <Screen scroll={false}>
-        <Loading />
+      <Screen>
+        <SkeletonList count={4} lines={3} />
       </Screen>
     );
   }
@@ -243,10 +252,11 @@ export default function DriverProfileScreen() {
     <Screen
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.midnight} />}
     >
+      <FadeIn>
       {/* Identity */}
       <View style={styles.identity}>
         <Avatar uri={driver?.selfieUrl} name={name} size={88} badge={<PresenceDot online={isOnline} size={22} />} />
-        <Text style={styles.name}>{name}</Text>
+        <Text style={styles.name} numberOfLines={2}>{name}</Text>
         <View style={{ marginTop: SPACE[2] }}>
           {isApproved ? (
             <StatusPill
@@ -268,7 +278,7 @@ export default function DriverProfileScreen() {
         items={[
           { value: String(tripCount), label: tripCount === 1 ? "trip" : "trips" },
           { value: rating || "New", label: "rating" },
-          { value: driver?.createdAt ? formatMemberSince(driver.createdAt) : "—", label: "joined" },
+          { value: driver?.createdAt ? formatMemberSince(driver.createdAt) : "New", label: "joined" },
         ]}
       />
 
@@ -279,7 +289,7 @@ export default function DriverProfileScreen() {
         <View style={styles.earnings}>
           <View style={{ flex: 1 }}>
             <Text style={styles.earningsLabel}>Available balance</Text>
-            <Text style={styles.earningsValue}>{money(availableBalance)}</Text>
+            <Text style={styles.earningsValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{money(availableBalance)}</Text>
             <Text style={styles.earningsSub}>{money(totalEarned)} earned in total</Text>
           </View>
           <View style={styles.earningsArrow}>
@@ -443,6 +453,7 @@ export default function DriverProfileScreen() {
       <View style={styles.footer}>
         <Text style={TYPE.small}>TakeARoute Driver {appJson.expo.version}</Text>
       </View>
+      </FadeIn>
     </Screen>
   );
 }

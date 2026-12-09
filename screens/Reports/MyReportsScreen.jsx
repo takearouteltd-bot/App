@@ -6,13 +6,14 @@ import { Text } from '../../components/ui/Text';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db } from '../../config/firebase';
 import {
-  COLORS, TYPE, SPACE, ScreenHeader, Card, StatusPill, Button, EmptyState, Loading, formatWhen,
+  COLORS, TYPE, SPACE, ScreenHeader, Card, StatusPill, Button, EmptyState, SkeletonList, FadeIn, formatWhen,
 } from '../../components/ui/kit';
 
 export default function MyReportsScreen({ navigation, route }) {
   const role = route?.params?.role || 'rider';
   const uid = auth.currentUser?.uid;
   const [reports, setReports] = useState(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!uid) return undefined;
@@ -24,9 +25,11 @@ export default function MyReportsScreen({ navigation, route }) {
         const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         rows.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
         setReports(rows);
+        setFailed(false);
       },
       (error) => {
         console.log('Reports load error:', error);
+        setFailed(true);
         setReports([]);
       }
     );
@@ -40,6 +43,7 @@ export default function MyReportsScreen({ navigation, route }) {
     const repliedAt = item.lastReplyAt?.toMillis ? item.lastReplyAt.toMillis() : 0;
     const hasReply = item.lastReplyBy === 'admin' && (!seenAt || repliedAt > seenAt);
     return (
+      <FadeIn>
       <Card style={{ marginBottom: SPACE[3] }} onPress={() => navigation.navigate('ReportDetail', { reportId: item.id, role })}>
         <View style={styles.rowTop}>
           <Text style={styles.title} numberOfLines={1}>{item.subCategoryLabel || item.categoryLabel || 'Report'}</Text>
@@ -47,7 +51,7 @@ export default function MyReportsScreen({ navigation, route }) {
         </View>
         <Text style={TYPE.small} numberOfLines={2}>{item.description}</Text>
         <View style={styles.rowBottom}>
-          <Text style={TYPE.small}>{formatWhen(item.createdAt)}</Text>
+          <Text style={[TYPE.small, { flexShrink: 1 }]} numberOfLines={1}>{formatWhen(item.createdAt)}</Text>
           {hasReply ? (
             <View style={styles.replyRow}>
               <View style={styles.replyDot} />
@@ -56,6 +60,7 @@ export default function MyReportsScreen({ navigation, route }) {
           ) : null}
         </View>
       </Card>
+      </FadeIn>
     );
   };
 
@@ -80,7 +85,14 @@ export default function MyReportsScreen({ navigation, route }) {
         }
         ListEmptyComponent={
           reports === null ? (
-            <Loading />
+            <SkeletonList count={3} lines={3} />
+          ) : failed ? (
+            <EmptyState
+              icon="cloud-offline-outline"
+              title="Your reports could not load"
+              body="Check your connection, then open this screen again. You can still report a new issue."
+              action={<Button title="Report an issue" onPress={newReport} />}
+            />
           ) : (
             <EmptyState
               icon="chatbubbles-outline"
@@ -103,5 +115,5 @@ const styles = StyleSheet.create({
   rowBottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: SPACE[3] },
   replyRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE[2] },
   replyDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.limeDeep },
-  reply: { fontSize: 13, fontWeight: '700', color: COLORS.limeInk },
+  reply: { ...TYPE.small, fontWeight: '700', color: COLORS.limeInk },
 });

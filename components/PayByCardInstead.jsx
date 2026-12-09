@@ -11,6 +11,7 @@ import { useStripe } from '@stripe/stripe-react-native';
 import { Alert } from './ui/alert';
 import { Banner, Button, Card, COLORS, SPACE, TYPE } from './ui/kit';
 import { money, useAppConfig } from '../utils/appConfig';
+import { haptics } from '../utils/haptics';
 import {
   WALLETS,
   cardSwitchOffered,
@@ -89,6 +90,7 @@ export default function PayByCardInstead({ ride, rideId, style }) {
         );
       }
     } catch (error) {
+      haptics.error();
       Alert.alert('Card payment', reason(error));
     } finally {
       setBusy(false);

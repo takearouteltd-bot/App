@@ -17,12 +17,14 @@ import {
   Section,
   RowGroup,
   Button,
-  Loading,
+  SkeletonList,
   Avatar,
   StatRow,
   EmptyState,
   Banner,
+  FadeIn,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 import ModeSwitchRow from '../../../components/ModeSwitchRow';
 import { openTerms, openPrivacy } from '../../../utils/legal';
 import { signOutEverywhere } from '../../../utils/notifications';
@@ -95,7 +97,8 @@ const fetchRiderData = useCallback(async () => {
       return;
     }
     console.error("Error fetching rider data:", error);
-    Alert.alert("Error", "Failed to load profile data. Please try again.");
+    haptics.error();
+    Alert.alert("Profile did not load", "Check your connection, then pull down to try again.");
   } finally {
     setLoading(false);
     setRefreshing(false);
@@ -126,10 +129,10 @@ const fetchRiderData = useCallback(async () => {
 
 
   const handleLogout = () => {
-    Alert.alert("Sign Out", "Are you sure you want to sign out?", [
+    Alert.alert("Sign out?", "You can sign back in at any time.", [
       { text: "Cancel", style: "cancel" },
       {
-        text: "Sign Out",
+        text: "Sign out",
         onPress: async () => {
           try {
             // Drops this phone's push token first, so the next account on
@@ -137,7 +140,8 @@ const fetchRiderData = useCallback(async () => {
             await signOutEverywhere();
             // Navigation to login should be handled by your auth state listener in App.js
           } catch (error) {
-            Alert.alert("Error", "Failed to sign out. Please try again.");
+            haptics.error();
+            Alert.alert("Could not sign out", "Check your connection and try again.");
           }
         },
       },
@@ -146,8 +150,8 @@ const fetchRiderData = useCallback(async () => {
 
   if (loading) {
     return (
-      <Screen scroll={false}>
-        <Loading />
+      <Screen>
+        <SkeletonList count={4} lines={3} />
       </Screen>
     );
   }
@@ -158,6 +162,7 @@ const fetchRiderData = useCallback(async () => {
         <EmptyState
           icon="person-circle-outline"
           title="You are signed out"
+          body="Sign in to see your trips, payments and saved places."
           action={<Button title="Sign in" onPress={() => signOutEverywhere()} />}
         />
       </Screen>
@@ -187,6 +192,7 @@ const fetchRiderData = useCallback(async () => {
     <Screen
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.midnight} />}
     >
+      <FadeIn>
       {/* Identity. The photo is the one large element on the screen. */}
       <View style={styles.hero}>
         <Avatar uri={photoURL} name={displayName} size={72} />
@@ -197,13 +203,21 @@ const fetchRiderData = useCallback(async () => {
           </Text>
         </View>
       </View>
-      <Button title="Edit" variant="secondary" size="small" icon="create-outline" style={styles.editBtn} onPress={openEdit} />
+      <Button
+        title="Edit"
+        accessibilityLabel="Edit your profile"
+        variant="secondary"
+        size="small"
+        icon="create-outline"
+        style={styles.editBtn}
+        onPress={openEdit}
+      />
 
       {/* Two facts, not a dashboard. */}
       <StatRow
         style={styles.facts}
         items={[
-          { value: stats.totalRides, label: stats.totalRides === 1 ? "trip" : "trips" },
+          { value: String(stats.totalRides), label: stats.totalRides === 1 ? "trip" : "trips" },
           { value: money(stats.totalSpent), label: "spent" },
         ]}
       />
@@ -276,6 +290,7 @@ const fetchRiderData = useCallback(async () => {
         <Image source={require("../../../assets/myicon.png")} style={styles.footerLogo} resizeMode="contain" />
         <Text style={TYPE.small}>TakeARoute {appJson.expo.version}</Text>
       </View>
+      </FadeIn>
     </Screen>
   );
 }

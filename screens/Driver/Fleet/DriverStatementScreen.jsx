@@ -12,7 +12,7 @@ import { collection, doc, limit, onSnapshot, orderBy, query, where } from 'fireb
 import { db } from '../../../config/firebase';
 import {
   COLORS, TYPE, SPACE,
-  Screen, ScreenHeader, Section, Card, Banner, Segmented, EmptyState, Loading, Divider, formatWhen,
+  Screen, ScreenHeader, Section, Card, Banner, Segmented, EmptyState, SkeletonList, Divider, Button, FadeIn, formatWhen,
 } from '../../../components/ui/kit';
 
 const pounds = (pence) => `${pence < 0 ? '-' : ''}£${(Math.abs(pence || 0) / 100).toFixed(2)}`;
@@ -86,7 +86,16 @@ export default function DriverStatementScreen() {
     return () => unsubs.forEach((u) => u());
   }, [uid, fleetId]);
 
-  if (driver === undefined) return <Loading label="Loading" />;
+  if (driver === undefined) {
+    return (
+      <Screen>
+        <ScreenHeader title="My statement" />
+        <View style={{ marginTop: SPACE[5] }}>
+          <SkeletonList count={3} lines={2} />
+        </View>
+      </Screen>
+    );
+  }
   if (!fleetId) {
     return (
       <Screen>
@@ -111,10 +120,24 @@ export default function DriverStatementScreen() {
       <Section title="Jobs">
         <Segmented options={FILTERS} value={filter} onChange={setFilter} style={{ marginBottom: SPACE[3] }} />
         {rides === null ? (
-          <Loading label="Loading" />
+          <SkeletonList count={3} lines={3} />
         ) : shown.length === 0 ? (
-          <EmptyState icon="car-outline" title="No jobs here" body="Finished jobs show here once they count towards your balance." />
+          <EmptyState
+            icon="car-outline"
+            title="No jobs here"
+            body={
+              filter === 'all'
+                ? 'Finished jobs show here once they count towards your balance.'
+                : 'No jobs of this kind yet. Every job is under All.'
+            }
+            action={
+              filter !== 'all' ? (
+                <Button title="Show all jobs" variant="secondary" onPress={() => setFilter('all')} />
+              ) : null
+            }
+          />
         ) : (
+          <FadeIn>
           <Card>
             {shown.map((r, i) => {
               const s = r.settlement;
@@ -122,7 +145,7 @@ export default function DriverStatementScreen() {
                 <Pressable
                   key={r.id}
                   accessibilityRole="button"
-                  accessibilityLabel="Open trip details and receipt"
+                  accessibilityLabel={`Trip from ${place(r.pickupLocation) || 'pickup'} to ${place(r.dropoffLocation) || 'drop-off'}. Open details and receipt`}
                   onPress={() => navigation.navigate('DriverTripDetails', { trip: r })}
                   style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
                 >
@@ -133,8 +156,8 @@ export default function DriverStatementScreen() {
                     {s.kind === 'account' && r.account?.company ? `Account job: ${r.account.company}` : KIND_WORDS[s.kind]}
                     {r.network && r.bookedBy ? ` · network job for ${r.bookedBy.fleetName || 'another fleet'}` : ''}
                   </Text>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: SPACE[1] }}>
-                    <Text style={TYPE.small}>{pounds(s.farePence)}, commission {pounds(s.commissionPence)}</Text>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: SPACE[3], marginTop: SPACE[1] }}>
+                    <Text style={[TYPE.small, { flexShrink: 1 }]}>{pounds(s.farePence)}, commission {pounds(s.commissionPence)}</Text>
                     <Text style={[TYPE.body, { color: s.balancePence < 0 ? COLORS.red : COLORS.midnight }]}>{s.balancePence > 0 ? '+' : ''}{pounds(s.balancePence)}</Text>
                   </View>
                   <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: SPACE[1] }}>
@@ -145,6 +168,7 @@ export default function DriverStatementScreen() {
               );
             })}
           </Card>
+          </FadeIn>
         )}
       </Section>
 
@@ -156,8 +180,8 @@ export default function DriverStatementScreen() {
             {payments.map((p, i) => (
               <View key={p.id}>
                 {i > 0 ? <Divider style={{ marginVertical: SPACE[3] }} /> : null}
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                  <Text style={TYPE.body}>{p.direction === 'penalty' ? 'Penalty for cancelling a job' : p.direction === 'toDriver' ? `${fleetName} paid you` : `You paid ${fleetName}`}</Text>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: SPACE[3] }}>
+                  <Text style={[TYPE.body, { flex: 1 }]}>{p.direction === 'penalty' ? 'Penalty for cancelling a job' : p.direction === 'toDriver' ? `${fleetName} paid you` : `You paid ${fleetName}`}</Text>
                   <Text style={TYPE.body}>{pounds(p.amountPence)}</Text>
                 </View>
                 <Text style={[TYPE.small, { marginTop: SPACE[1] }]}>{formatWhen(p.paidAt)}{p.note ? ` · ${p.note}` : ''}</Text>

@@ -32,6 +32,7 @@ import * as TaskManager from 'expo-task-manager';
 import { getAuth } from 'firebase/auth';
 import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../config/firebase';
+import { checkArrival } from './arrivalAlert';
 
 const FIX_TIMEOUT_MS = 10000;
 
@@ -181,6 +182,8 @@ TaskManager.defineTask(JOB_LOCATION_TASK, async ({ data, error }) => {
   const driverId = jobDriverId || getAuth().currentUser?.uid;
   if (!driverId) return;
   showFix(fix.coords);
+  // "You've arrived" over Google Maps, when a job screen is waiting for it.
+  checkArrival(fix.coords).catch(() => {});
   await writeDriverLocation(driverId, fix.coords);
 });
 

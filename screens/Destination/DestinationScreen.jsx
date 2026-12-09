@@ -23,7 +23,7 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import { auth, db } from '../../config/firebase';
-import { COLORS, TYPE, SPACE, RADIUS, ScreenHeader, EmptyState } from '../../components/ui/kit';
+import { COLORS, TYPE, SPACE, RADIUS, ScreenHeader, EmptyState, FadeIn } from '../../components/ui/kit';
 
 
 const PICKUP = {
@@ -50,6 +50,9 @@ export default function DestinationSearchScreen({ navigation, route }) {
 
   const [currentAddress, setCurrentAddress] = useState('');
   const [recentSearches, setRecentSearches] = useState([]);
+  // Until the first answer arrives, show nothing rather than flashing the
+  // "no recent places" message and then swapping it for the list.
+  const [recentsLoaded, setRecentsLoaded] = useState(!auth.currentUser);
   const [picking, setPicking] = useState(false);
   const search = usePlaceSearch({ near: origin, regionCodes: ['gb'] });
   const searching = search.text.trim().length >= 2;
@@ -75,8 +78,10 @@ export default function DestinationSearchScreen({ navigation, route }) {
           unique.push(item);
         });
         setRecentSearches(unique.slice(0, 8));
+        setRecentsLoaded(true);
       },
       (error) => {
+        setRecentsLoaded(true);
         if (error.code === 'permission-denied') return;
         console.error('Recent searches error:', error);
       }
@@ -208,6 +213,8 @@ export default function DestinationSearchScreen({ navigation, route }) {
             style={styles.pickup}
             onPress={() => navigation.goBack()}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={`${pickup.label}: ${currentAddress || 'finding your location'}. Change pickup`}
           >
             <View style={{ flex: 1 }}>
               <Text style={TYPE.label}>{pickup.label}</Text>
@@ -232,12 +239,14 @@ export default function DestinationSearchScreen({ navigation, route }) {
               autoFocus
               autoCorrect={false}
               returnKeyType="search"
+              accessibilityLabel={title}
             />
             {search.text ? (
               <TouchableOpacity
                 style={styles.clear}
                 onPress={search.clear}
                 hitSlop={8}
+                accessibilityRole="button"
                 accessibilityLabel="Clear search"
               >
                 <Ionicons name="close-circle" size={20} color={COLORS.faint} />
@@ -272,6 +281,8 @@ export default function DestinationSearchScreen({ navigation, route }) {
                   style={styles.recentRow}
                   onPress={() => handleResultPress(item)}
                   activeOpacity={0.6}
+                  accessibilityRole="button"
+                  accessibilityLabel={[item.main, item.secondary].filter(Boolean).join(', ')}
                 >
                   <View style={styles.rowIcon}>
                     <Ionicons name="location-outline" size={18} color={COLORS.midnight} />
@@ -286,8 +297,8 @@ export default function DestinationSearchScreen({ navigation, route }) {
               )}
             />
           </>
-        ) : recentSearches.length ? (
-          <>
+        ) : !recentsLoaded ? null : recentSearches.length ? (
+          <FadeIn style={{ flex: 1 }}>
             <Text style={[TYPE.label, { marginBottom: SPACE[2] }]}>Recent</Text>
             <FlatList
               data={recentSearches}
@@ -300,6 +311,8 @@ export default function DestinationSearchScreen({ navigation, route }) {
                   style={styles.recentRow}
                   onPress={() => handleRecentSearchPress(item)}
                   activeOpacity={0.6}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Recent: ${item.description || item.address || 'place'}`}
                 >
                   <View style={styles.rowIcon}>
                     <Ionicons name="time-outline" size={18} color={COLORS.midnight} />
@@ -318,13 +331,15 @@ export default function DestinationSearchScreen({ navigation, route }) {
                 </TouchableOpacity>
               )}
             />
-          </>
+          </FadeIn>
         ) : (
-          <EmptyState
-            icon="navigate-outline"
-            title="No recent trips yet"
-            body="Search for a destination above and it will appear here for next time."
-          />
+          <FadeIn>
+            <EmptyState
+              icon="navigate-outline"
+              title="No recent places yet"
+              body="Search for a place above. Places you choose are kept here for next time."
+            />
+          </FadeIn>
         )}
       </View>
     </SafeAreaView>
@@ -372,7 +387,7 @@ const styles = StyleSheet.create({
   recents: { flex: 1, paddingHorizontal: SPACE[5], paddingTop: SPACE[6] },
   rowLine: { height: StyleSheet.hairlineWidth, backgroundColor: COLORS.line },
   recentRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE[3], paddingVertical: SPACE[3], minHeight: 56 },
-  recentText: { fontSize: 16, fontWeight: '600', color: COLORS.ink },
+  recentText: { ...TYPE.subhead },
   recentSub: { ...TYPE.small, marginTop: 1 },
   reuse: { transform: [{ rotate: '45deg' }] },
 });

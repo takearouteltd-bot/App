@@ -7,6 +7,7 @@ import { StyleSheet, View } from 'react-native';
 import { Text } from '../ui/Text';
 import { Alert } from '../ui/alert';
 import { Button, Card, COLORS, SPACE, TYPE } from '../ui/kit';
+import { haptics } from '../../utils/haptics';
 import { money } from '../../utils/appConfig';
 import { extraMiles } from '../../utils/destinationChange';
 import { answerExtendedTrip, awaitingApproval, extraAmount, hoursLeft } from '../../utils/extendedTrip';
@@ -28,8 +29,9 @@ export default function ExtendedTripCard({ ride, rideId, style }) {
       await answerExtendedTrip(rideId, approve);
       // The ride listener brings the outcome in.
     } catch (error) {
+      haptics.error();
       Alert.alert(
-        'Not sent',
+        'Your answer was not sent',
         error?.message && !/internal/i.test(error?.code || '') ? error.message : 'Check your connection and try again.'
       );
     } finally {
@@ -62,6 +64,7 @@ export default function ExtendedTripCard({ ride, rideId, style }) {
       <View style={styles.row}>
         <Button
           title="Dispute"
+          accessibilityLabel={`Dispute the ${extra} extra`}
           variant="secondary"
           size="small"
           style={{ flex: 1 }}

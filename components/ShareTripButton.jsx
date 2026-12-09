@@ -11,6 +11,7 @@ import { httpsCallable } from 'firebase/functions';
 import { functions } from '../config/firebase';
 import { Alert } from './ui/alert';
 import { Button } from './ui/kit';
+import { haptics } from '../utils/haptics';
 
 const plateOf = (driver) => (driver?.registrationNumber ? String(driver.registrationNumber).toUpperCase() : '');
 
@@ -35,7 +36,8 @@ export default function ShareTripButton({ rideId, driver, style }) {
       if (!url) throw new Error('No link came back.');
       await Share.share({ message: shareMessage(url, driver) }, { dialogTitle: 'Share my trip' });
     } catch (error) {
-      Alert.alert('Could not share your trip', error?.message || 'Please try again.');
+      haptics.error();
+      Alert.alert('Could not share your trip', error?.message || 'Check your connection and try again.');
     } finally {
       setBusy(false);
     }

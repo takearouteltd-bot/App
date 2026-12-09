@@ -18,8 +18,10 @@ import { currencySymbol } from '../utils/appConfig';
 import { distanceText } from '../utils/routes';
 import { answerFollowOn, followOnError, useFollowOnOffer, useNextJob } from '../utils/followOn';
 import { ringBriefly, stopJobRing } from '../utils/notifications';
+import { haptics } from '../utils/haptics';
+import { splitAddress } from '../utils/format';
 
-const short = (p) => String(p?.address || '').split(',')[0] || 'Pickup';
+const short = (p) => splitAddress(p?.address).place || 'Pickup';
 
 // The last offer rung for, across every card and the pop-up, so moving
 // between screens does not ring for the same offer again.
@@ -37,6 +39,8 @@ export default function FollowOnCard({ driverId, rideId, offerOnly = false, next
     if (!offerId || rungFor === offerId) return;
     rungFor = offerId;
     ringBriefly();
+    // Felt too, once per offer (the same once as the ring).
+    haptics.warning();
   }, [offerId]);
 
   const answer = async (what) => {
@@ -46,7 +50,9 @@ export default function FollowOnCard({ driverId, rideId, offerOnly = false, next
     stopJobRing();
     try {
       await answerFollowOn(id, what);
+      if (what === 'accept') haptics.success();
     } catch (error) {
+      haptics.error();
       Alert.alert(what === 'accept' ? 'Job not taken' : 'That did not work', followOnError(error));
     } finally {
       setBusy(null);
@@ -95,7 +101,7 @@ export default function FollowOnCard({ driverId, rideId, offerOnly = false, next
         <Text style={[TYPE.callout, { flex: 1 }]} numberOfLines={1}>
           {offer.forMe ? `Your next job from ${offer.fleetName || 'the office'}` : 'Follow-on job'}
         </Text>
-        <Text style={TYPE.callout}>
+        <Text style={[TYPE.callout, { fontVariant: ['tabular-nums'] }]}>
           {currencySymbol()}
           {Number(offer.fare || 0).toFixed(2)}
         </Text>
@@ -144,5 +150,5 @@ const styles = StyleSheet.create({
   next: { backgroundColor: COLORS.midnight, borderColor: COLORS.midnight },
   row: { flexDirection: 'row', alignItems: 'center', gap: SPACE[2] },
   onDark: { color: COLORS.white },
-  link: { color: COLORS.lime, fontWeight: '700', fontSize: 14 },
+  link: { fontSize: 14, fontWeight: '700', color: COLORS.lime },
 });

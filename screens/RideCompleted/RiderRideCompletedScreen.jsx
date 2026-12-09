@@ -15,8 +15,9 @@ import { paidByCardInstead } from '../../utils/cardSwitch';
 import StopRows from '../../components/trips/StopRows';
 import TripChangeNotes from '../../components/trips/TripChangeNotes';
 import ExtendedTripCard from '../../components/trips/ExtendedTripCard';
-import { COLORS, TYPE, SPACE, Screen, Card, Button, Loading, RouteLine } from '../../components/ui/kit';
+import { COLORS, TYPE, SPACE, Screen, Card, Button, SkeletonList, RouteLine } from '../../components/ui/kit';
 import { distanceText } from '../../utils/routes';
+import { haptics } from '../../utils/haptics';
 
 export default function RiderRideCompletedScreen() {
   const route = useRoute();
@@ -55,10 +56,27 @@ export default function RiderRideCompletedScreen() {
     ]).start();
   }, [ride]);
 
+  // A buzz when the payment settles while the passenger is looking: only on
+  // the change from waiting to paid (or failed), never on opening the screen.
+  const lastPayment = useRef(null);
+  useEffect(() => {
+    if (!ride) return;
+    const st = ride.paymentStatus || ride.payment?.status || 'pending';
+    const now = ['captured', 'paid', 'succeeded', 'no_charge'].includes(st) ? 'paid' : st === 'failed' ? 'failed' : 'pending';
+    const before = lastPayment.current;
+    lastPayment.current = now;
+    if (before !== 'pending' || now === 'pending' || ride.paymentMethod === 'cash') return;
+    if (now === 'paid') haptics.success();
+    else haptics.error();
+  }, [ride]);
+
   if (!ride) {
     return (
-      <Screen scroll={false}>
-        <Loading />
+      <Screen>
+        {/* The shape of the summary while it loads: calmer than a spinner. */}
+        <View style={{ marginTop: SPACE[2] }}>
+          <SkeletonList count={3} lines={3} />
+        </View>
       </Screen>
     );
   }
@@ -158,8 +176,8 @@ export default function RiderRideCompletedScreen() {
         <Card style={{ marginTop: SPACE[3] }}>
           {lines.map(([label, value]) => (
             <View key={label} style={styles.lineRow}>
-              <Text style={TYPE.small}>{label}</Text>
-              <Text style={[TYPE.callout, value < 0 && { color: COLORS.success }]}>
+              <Text style={[TYPE.small, styles.lineLabel]}>{label}</Text>
+              <Text style={[TYPE.callout, styles.lineValue, value < 0 && { color: COLORS.success }]}>
                 {value < 0 ? '-' : ''}{money(Math.abs(Number(value) || 0), currency)}
               </Text>
             </View>
@@ -213,6 +231,8 @@ const styles = StyleSheet.create({
   heroNote: { ...TYPE.caption, color: COLORS.amberSoft, marginTop: SPACE[3] },
   pendingBar: { height: 4, borderRadius: 2, backgroundColor: COLORS.lime, opacity: 0.8, marginTop: SPACE[5], width: '40%' },
   lineRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: SPACE[2] },
+  lineLabel: { flexShrink: 1, marginRight: SPACE[3] },
+  lineValue: { fontVariant: ['tabular-nums'] },
   totalRow: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.line, marginTop: SPACE[2], paddingTop: SPACE[3] },
   totalLabel: { ...TYPE.subhead, color: COLORS.midnight },
   totalValue: { ...TYPE.figure, fontSize: 20 },

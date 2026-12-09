@@ -41,9 +41,10 @@ import {
   Field,
   Button,
   Banner,
-  Loading,
+  SkeletonList,
   EmptyState,
 } from '../../../components/ui/kit';
+import { haptics } from '../../../utils/haptics';
 
 export default function EditProfileScreen() {
   const navigation = useNavigation();
@@ -148,7 +149,8 @@ export default function EditProfileScreen() {
       });
     } catch (error) {
       console.error("Error loading user data:", error);
-      Alert.alert("Error", "Failed to load profile data");
+      haptics.error();
+      Alert.alert("Profile did not load", "Check your connection, then go back and open this screen again.");
     } finally {
       setLoading(false);
     }
@@ -157,7 +159,7 @@ export default function EditProfileScreen() {
   const pickImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
-      Alert.alert("Permission needed", "Please allow access to photos");
+      Alert.alert("Photos access needed", "Allow TakeARoute to use your photos in your phone settings, then try again.");
       return;
     }
 
@@ -198,14 +200,16 @@ export default function EditProfileScreen() {
       );
 
       setProfileImage(downloadURL);
-      Alert.alert("Success", "Profile photo updated");
+      haptics.success();
+      Alert.alert("Photo updated", "Your new profile photo is saved.");
     } catch (error) {
       console.error("Upload error:", error);
+      haptics.error();
       Alert.alert(
-        "Error",
+        "Photo not uploaded",
         error?.code === "storage/unauthorized"
           ? "Photo uploads are not allowed for this account yet. (storage/unauthorized)"
-          : `Failed to upload image${error?.code ? ` (${error.code})` : ""}`
+          : `Check your connection and try again.${error?.code ? ` (${error.code})` : ""}`
       );
     } finally {
       setUploadingImage(false);
@@ -214,7 +218,7 @@ export default function EditProfileScreen() {
 
   const handleSaveName = async () => {
     if (!fullName.trim()) {
-      Alert.alert("Error", "Name cannot be empty");
+      Alert.alert("Name needed", "Enter your name.");
       return;
     }
 
@@ -229,10 +233,12 @@ export default function EditProfileScreen() {
       });
 
       setOriginalData((prev) => ({ ...prev, fullName: fullName.trim() }));
-      Alert.alert("Success", "Name updated successfully");
+      haptics.success();
+      Alert.alert("Name saved", "Your name is updated.");
     } catch (error) {
       console.error("Name update error:", error);
-      Alert.alert("Error", "Failed to update name");
+      haptics.error();
+      Alert.alert("Name not saved", "Check your connection and try again.");
     } finally {
       setSavingField(null);
     }
@@ -244,12 +250,12 @@ export default function EditProfileScreen() {
 
   const initiateEmailChange = async () => {
     if (!email.trim() || !email.includes("@")) {
-      Alert.alert("Error", "Please enter a valid email");
+      Alert.alert("Check your email", "Enter a full email address, like name@example.com.");
       return;
     }
 
     if (email === originalData.email) {
-      Alert.alert("Info", "This is already your current email");
+      Alert.alert("No change", "That is already your email address.");
       return;
     }
 
@@ -272,8 +278,9 @@ export default function EditProfileScreen() {
       setEmailPending(true);
       setPendingEmailAddress(email.trim());
 
+      haptics.success();
       Alert.alert(
-        "Verification Email Sent",
+        "Check your inbox",
         `We've sent a verification link to ${email.trim()}. Please check your inbox (and spam folder) and click the link to confirm your new email address.\n\nYour current email will remain active until you verify.`,
         [{ text: "Got it", style: "default" }]
       );
@@ -295,11 +302,14 @@ export default function EditProfileScreen() {
           );
         }
       } else if (error.code === "auth/email-already-in-use") {
-        Alert.alert("Email In Use", "This email is already associated with another account.");
+        haptics.error();
+        Alert.alert("Email already in use", "This email is already linked to another account.");
       } else if (error.code === "auth/invalid-email") {
-        Alert.alert("Invalid Email", "Please enter a valid email address.");
+        haptics.error();
+        Alert.alert("Check your email", "Enter a full email address, like name@example.com.");
       } else {
-        Alert.alert("Error", "Failed to send verification email. Please try again.");
+        haptics.error();
+        Alert.alert("Email not sent", "We could not send the confirmation email. Check your connection and try again.");
       }
     } finally {
       setSavingField(null);
@@ -308,7 +318,7 @@ export default function EditProfileScreen() {
 
   const handleReauthenticate = async () => {
     if (!reauthPassword) {
-      Alert.alert("Error", "Please enter your password");
+      Alert.alert("Password needed", "Enter your current password.");
       return;
     }
 
@@ -325,22 +335,23 @@ export default function EditProfileScreen() {
         setReauthCallback(null);
       }
     } catch (error) {
+      haptics.error();
       if (error.code === "auth/wrong-password") {
-        Alert.alert("Incorrect Password", "The password you entered is incorrect.");
+        Alert.alert("Wrong password", "That password is not right. Try again.");
       } else {
-        Alert.alert("Error", "Authentication failed. Please try again.");
+        Alert.alert("Could not check your password", "Check your connection and try again.");
       }
     }
   };
 
   const cancelPendingEmail = async () => {
     Alert.alert(
-      "Cancel Email Change",
+      "Cancel the email change?",
       "We will stop waiting for this change. The link we sent still works until it expires, so please don't open it if you no longer want the change.",
       [
-        { text: "Keep Pending", style: "cancel" },
+        { text: "Keep waiting", style: "cancel" },
         {
-          text: "Cancel Change",
+          text: "Cancel change",
           style: "destructive",
           onPress: async () => {
             try {
@@ -354,7 +365,8 @@ export default function EditProfileScreen() {
               setPendingEmailAddress("");
               setEmail(originalData.email);
             } catch (error) {
-              Alert.alert("Error", "Failed to cancel");
+              haptics.error();
+              Alert.alert("Not cancelled", "Check your connection and try again.");
             }
           },
         },
@@ -385,16 +397,16 @@ export default function EditProfileScreen() {
 
   const handleSavePhone = async () => {
     if (!phoneNumber.trim() || phoneNumber.length < 10) {
-      Alert.alert("Error", "Please enter a valid phone number");
+      Alert.alert("Check the number", "Enter a full UK phone number, like 07123 456789.");
       return;
     }
     const formattedPhone = normaliseUkPhone(phoneNumber);
     if (!formattedPhone) {
-      Alert.alert("Invalid Number", "Please enter a valid UK phone number.\nExamples:\n• 07123 456789\n• +44 7123 456789");
+      Alert.alert("Check the number", "Please enter a valid UK phone number.\nExamples:\n• 07123 456789\n• +44 7123 456789");
       return;
     }
     if (formattedPhone === originalData.phoneNumber) {
-      Alert.alert("Info", "This is already your phone number");
+      Alert.alert("No change", "That is already your phone number.");
       return;
     }
 
@@ -407,7 +419,8 @@ export default function EditProfileScreen() {
       setPhoneStep("verify");
     } catch (error) {
       console.log("Phone code error:", error);
-      Alert.alert("Could not send code", error?.message || "Please try again.");
+      haptics.error();
+      Alert.alert("Could not send code", error?.message || "Check your connection and try again.");
     } finally {
       setSavingField(null);
     }
@@ -426,11 +439,11 @@ export default function EditProfileScreen() {
   const handleVerifyPhone = async () => {
     const code = smsCode.trim();
     if (code.length !== 6) {
-      Alert.alert("Invalid Code", "Please enter the full 6-digit code.");
+      Alert.alert("Check the code", "Enter all 6 digits from the text message.");
       return;
     }
     if (!verificationId || !pendingPhone) {
-      Alert.alert("Session Expired", "Please request a new code.");
+      Alert.alert("Code expired", "Request a new code.");
       setPhoneStep("input");
       return;
     }
@@ -470,10 +483,12 @@ export default function EditProfileScreen() {
       setVerificationId(null);
       setPendingPhone(null);
       setSmsCode("");
+      haptics.success();
       Alert.alert("Phone number saved", "Your driver can reach you on this number. If you sign in with a phone number, that stays the same.");
     } catch (error) {
       console.log("Phone verify error:", error);
-      Alert.alert("Verification Failed", error?.message || "That code isn't right. Check the SMS and try again.");
+      haptics.error();
+      Alert.alert("Code not accepted", error?.message || "That code isn't right. Check the SMS and try again.");
     } finally {
       setSavingField(null);
     }
@@ -482,8 +497,8 @@ export default function EditProfileScreen() {
 
   if (loading) {
     return (
-      <Screen scroll={false}>
-        <Loading />
+      <Screen>
+        <SkeletonList count={3} lines={2} />
       </Screen>
     );
   }
@@ -491,7 +506,11 @@ export default function EditProfileScreen() {
   if (!user) {
     return (
       <Screen scroll={false} style={{ justifyContent: "center" }}>
-        <EmptyState icon="person-circle-outline" title="Please sign in to edit your profile" />
+        <EmptyState
+          icon="person-circle-outline"
+          title="You are signed out"
+          body="Sign in again to edit your profile."
+        />
       </Screen>
     );
   }
@@ -506,7 +525,7 @@ export default function EditProfileScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       <Screen>
-        <ScreenHeader title="Personal Information" />
+        <ScreenHeader title="Personal details" />
 
         {/* Photo */}
         <View style={styles.photoSection}>
@@ -516,6 +535,7 @@ export default function EditProfileScreen() {
             activeOpacity={0.85}
             accessibilityRole="button"
             accessibilityLabel="Change profile photo"
+            accessibilityState={{ busy: uploadingImage, disabled: uploadingImage }}
           >
             <Avatar uri={profileImage} name={displayName} size={96} />
             <View style={styles.cameraBadge}>
@@ -526,12 +546,14 @@ export default function EditProfileScreen() {
               )}
             </View>
           </TouchableOpacity>
-          <Text style={[TYPE.small, { marginTop: SPACE[3] }]}>Tap to change photo</Text>
+          <Text style={[TYPE.small, { marginTop: SPACE[3] }]}>
+            {uploadingImage ? "Uploading your photo…" : "Tap to change photo"}
+          </Text>
         </View>
 
         {/* Full Name */}
         <Field
-          label="Full Name"
+          label="Full name"
           left="person-outline"
           value={fullName}
           onChangeText={setFullName}
@@ -540,7 +562,7 @@ export default function EditProfileScreen() {
         />
         {fullName !== originalData.fullName && (
           <Button
-            title="Save Name"
+            title="Save name"
             size="small"
             style={styles.saveBtn}
             onPress={handleSaveName}
@@ -552,21 +574,21 @@ export default function EditProfileScreen() {
         {/* Email */}
         {emailPending ? (
           <View style={{ marginBottom: SPACE[4] }}>
-            <Text style={styles.fieldLabel}>Email Address</Text>
+            <Text style={styles.fieldLabel}>Email address</Text>
             <Banner
               tone="info"
               icon="mail-unread-outline"
-              title="Verification Pending"
+              title="Waiting for you to confirm"
               body={`A verification link was sent to ${pendingEmailAddress}. Click the link in that email to complete the change.\n\nYour current email (${originalData.email}) remains active until verified.`}
               action={
-                <Button title="Cancel This Change" variant="ghost" size="small" style={{ alignSelf: "flex-start" }} onPress={cancelPendingEmail} />
+                <Button title="Cancel this change" variant="ghost" size="small" style={{ alignSelf: "flex-start" }} onPress={cancelPendingEmail} />
               }
             />
           </View>
         ) : (
           <>
             <Field
-              label="Email Address"
+              label="Email address"
               left="mail-outline"
               value={email}
               onChangeText={setEmail}
@@ -578,7 +600,7 @@ export default function EditProfileScreen() {
             />
             {email !== originalData.email && (
               <Button
-                title="Send Verification Email"
+                title="Send confirmation email"
                 size="small"
                 style={styles.saveBtn}
                 onPress={initiateEmailChange}
@@ -589,20 +611,20 @@ export default function EditProfileScreen() {
           </>
         )}
 
-        {/* Phone Number - Simple Save */}
+        {/* Phone number, confirmed by SMS code before it is saved. */}
         <Field
-          label={`Phone Number ${originalData.phoneNumber ? "" : "(Not added)"}`}
+          label={originalData.phoneNumber ? "Phone number" : "Phone number (not added yet)"}
           left="call-outline"
           value={phoneNumber}
           onChangeText={setPhoneNumber}
-          placeholder="+44 312 3456789"
+          placeholder="07123 456789"
           keyboardType="phone-pad"
           hint={signsInWithPhone ? "This is the number your driver reaches you on. You still sign in with the number you signed up with." : undefined}
           style={phoneNumber !== originalData.phoneNumber && { marginBottom: SPACE[2] }}
         />
         {phoneNumber !== originalData.phoneNumber && (
           <Button
-            title={originalData.phoneNumber ? "Update Phone" : "Add Phone Number"}
+            title={originalData.phoneNumber ? "Update phone number" : "Add phone number"}
             size="small"
             style={styles.saveBtn}
             onPress={handleSavePhone}
@@ -637,6 +659,7 @@ export default function EditProfileScreen() {
               value={smsCode}
               onChangeText={(t) => setSmsCode(t.replace(/\D/g, "").slice(0, 6))}
               placeholder="6-digit code"
+              accessibilityLabel="Code from the text message"
               keyboardType="number-pad"
               textContentType="oneTimeCode"
               autoComplete="sms-otp"
@@ -665,7 +688,7 @@ export default function EditProfileScreen() {
             <View style={styles.modalIcon}>
               <Ionicons name="lock-closed" size={28} color={COLORS.midnight} />
             </View>
-            <Text style={[TYPE.heading, { textAlign: "center" }]}>Verify Identity</Text>
+            <Text style={[TYPE.heading, { textAlign: "center" }]}>Confirm it's you</Text>
             <Text style={styles.modalSubtitle}>
               For security reasons, please re-enter your current password to change your email address.
             </Text>
@@ -673,6 +696,7 @@ export default function EditProfileScreen() {
               value={reauthPassword}
               onChangeText={setReauthPassword}
               placeholder="Current password"
+              accessibilityLabel="Current password"
               secureTextEntry
               autoFocus
             />
@@ -721,7 +745,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.surface,
   },
 
-  fieldLabel: { fontSize: 13, fontWeight: "700", color: COLORS.inkSoft, marginBottom: SPACE[2] },
+  // Matches the kit's Field label.
+  fieldLabel: { ...TYPE.small, fontWeight: "700", color: COLORS.inkSoft, marginBottom: SPACE[2] },
   saveBtn: { alignSelf: "flex-start", marginBottom: SPACE[4] },
 
   // Re-auth sheet

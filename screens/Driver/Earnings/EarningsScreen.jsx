@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, FlatList, Alert } from 'react-native';
+import { View, StyleSheet, FlatList } from 'react-native';
 import { Text } from '../../../components/ui/Text';
+import { Alert } from '../../../components/ui/alert';
+import { haptics } from '../../../utils/haptics';
 import { useNavigation } from '@react-navigation/native';
 import { getFirestore, doc, onSnapshot, collection, query, orderBy, where } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
@@ -22,8 +24,9 @@ import {
   Chip,
   StatRow,
   EmptyState,
-  Loading,
+  SkeletonList,
   Banner,
+  FadeIn,
 } from '../../../components/ui/kit';
 
 export default function EarningsScreen() {
@@ -231,7 +234,7 @@ export default function EarningsScreen() {
           detail={state ? `${formatDate(item.createdAt)} · ${state.label}${state.detail ? `: ${state.detail}` : ''}` : formatDate(item.createdAt)}
           last={index === filteredTransactions.length - 1}
           right={
-            <Text style={[styles.txAmount, { color: isPositive ? COLORS.success : state?.status === 'rejected' ? COLORS.muted : COLORS.ink }]}>
+            <Text numberOfLines={1} style={[styles.txAmount, { color: isPositive ? COLORS.success : state?.status === 'rejected' ? COLORS.muted : COLORS.ink }]}>
               {isPositive ? '+' : paidByCard ? '' : '-'}{money(paidByCard ? Number(item.cardAmount) || 0 : Math.abs(amount))}
             </Text>
           }
@@ -246,12 +249,14 @@ export default function EarningsScreen() {
     setPayingFees(true);
     try {
       const res = await httpsCallable(functions, 'payPlatformFees')({});
+      haptics.success();
       Alert.alert('Fees paid', `${money(res.data?.amount ?? owed)} was charged to your card.`);
     } catch (error) {
       const noCard = /add a card/i.test(error.message || '');
+      haptics.error();
       Alert.alert(
         noCard ? 'Add a card first' : 'Payment did not go through',
-        noCard ? 'Add a card, then pay from here.' : error.message || 'Please try again.',
+        noCard ? 'Add a card, then pay from here.' : error.message || 'Nothing was charged. Check your connection and try again.',
         noCard ? [{ text: 'Not now', style: 'cancel' }, { text: 'Add a card', onPress: () => navigation.navigate('AddPaymentMethod') }] : undefined
       );
     } finally {
@@ -262,14 +267,14 @@ export default function EarningsScreen() {
 
   if (loading) {
     return (
-      <Screen scroll={false}>
-        <Loading />
+      <Screen>
+        <SkeletonList count={4} lines={3} />
       </Screen>
     );
   }
 
   const header = (
-    <View>
+    <FadeIn>
       <ScreenHeader title="Earnings" />
 
       {/* The one bold element on this screen: the balance you can take out. */}
@@ -393,7 +398,7 @@ export default function EarningsScreen() {
           ))}
         </View>
       </Section>
-    </View>
+    </FadeIn>
   );
 
   return (
@@ -406,11 +411,23 @@ export default function EarningsScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
-          <EmptyState
-            icon="receipt-outline"
-            title="Nothing here yet"
-            body={selectedFilter === 'All' ? 'Trip earnings and payouts will show here.' : 'Nothing in this category yet.'}
-          />
+          // When the activity failed to load, the banner above already says so.
+          loadError ? null : (
+            <EmptyState
+              icon="receipt-outline"
+              title="Nothing here yet"
+              body={
+                selectedFilter === 'All'
+                  ? 'Trip earnings and payouts will show here.'
+                  : 'Nothing in this category yet. Everything else is under All.'
+              }
+              action={
+                selectedFilter !== 'All' ? (
+                  <Button title="Show all activity" variant="secondary" onPress={() => setSelectedFilter('All')} />
+                ) : null
+              }
+            />
+          )
         }
       />
     </Screen>

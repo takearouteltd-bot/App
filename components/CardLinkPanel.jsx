@@ -10,6 +10,7 @@ import { Text } from './ui/Text';
 import { Alert } from './ui/alert';
 import { Banner, Button, Card, COLORS, Field, SPACE, TYPE } from './ui/kit';
 import { money, useAppConfig } from '../utils/appConfig';
+import { haptics } from '../utils/haptics';
 import {
   cardSwitchOffered,
   checkCardSwitch,
@@ -29,7 +30,12 @@ function QrCode({ rows, size = 220 }) {
   const cells = rows.length + 8; // a quiet margin of 4 each side
   const cell = Math.max(2, Math.floor(size / cells));
   return (
-    <View style={[styles.qr, { width: cell * cells, height: cell * cells, padding: cell * 4 }]} accessibilityLabel="QR code for the payment link">
+    <View
+      style={[styles.qr, { width: cell * cells, height: cell * cells, padding: cell * 4 }]}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel="QR code for the payment link"
+    >
       {rows.map((row, r) => {
         const runs = [];
         let start = -1;
@@ -84,6 +90,7 @@ export default function CardLinkPanel({ ride, rideId, autoStart, style }) {
           : "We couldn't text that number. Show the QR code instead.");
       }
     } catch (error) {
+      haptics.error();
       Alert.alert('Card payment', reason(error));
     } finally {
       setBusy(false);
@@ -127,6 +134,7 @@ export default function CardLinkPanel({ ride, rideId, autoStart, style }) {
             }
             setLink(null);
           } catch (error) {
+            haptics.error();
             Alert.alert('Could not record cash', reason(error));
           } finally {
             setBusy(false);
@@ -176,7 +184,7 @@ export default function CardLinkPanel({ ride, rideId, autoStart, style }) {
             <Banner tone="warning" title="Card didn't go through" body={`${status.declined} They can try again on the same page, with another card, or pay cash.`} />
           </View>
         ) : (
-          <View style={styles.waiting}>
+          <View style={styles.waiting} accessibilityLiveRegion="polite">
             <ActivityIndicator color={COLORS.midnight} />
             <Text style={TYPE.callout}>Waiting for payment…</Text>
           </View>
@@ -228,7 +236,7 @@ export default function CardLinkPanel({ ride, rideId, autoStart, style }) {
 }
 
 const styles = StyleSheet.create({
-  qr: { backgroundColor: '#FFFFFF' },
+  qr: { backgroundColor: COLORS.white },
   waiting: { flexDirection: 'row', alignItems: 'center', gap: SPACE[2], marginTop: SPACE[4] },
   row: { flexDirection: 'row', gap: SPACE[2], marginTop: SPACE[3], alignSelf: 'stretch' },
 });

@@ -23,9 +23,11 @@ import BookedForLine from '../../components/BookedForLine';
 import { acceptCounterOffer, offerIsLive, raiseOffer } from '../../utils/bidding';
 import {
   COLORS, TYPE, SPACE, RADIUS, Screen, Sheet, Card, Button, Banner, Avatar, IconButton,
-  RouteLine, Loading, MapUnavailable, isCoord, validCoords, regionCovering,
+  RouteLine, Loading, MapUnavailable, FadeIn, isCoord, validCoords, regionCovering,
 } from '../../components/ui/kit';
 import { distanceText } from '../../utils/routes';
+import { PASSENGER_MAP_STYLE } from '../../utils/passengerMapStyle';
+import { haptics } from '../../utils/haptics';
 
 
 // How long we have been looking. Real elapsed time, rather than a progress bar
@@ -90,14 +92,21 @@ export default function RideRequestScreen() {
       collection(db, 'rides', rideId, 'offers'),
       (snap) => {
         const now = Date.now();
+        // A buzz once per new driver offer (each offer key is seen once),
+        // not on every update of the list.
+        let freshOffer = false;
         setOffers(
           snap.docs.map((d) => {
             const data = d.data();
             const key = `${d.id}:${data.sentAtMs}`;
-            if (!seenAt.current.has(key)) seenAt.current.set(key, now);
+            if (!seenAt.current.has(key)) {
+              seenAt.current.set(key, now);
+              if (data.status === 'pending') freshOffer = true;
+            }
             return { id: d.id, ...data, seenAtMs: seenAt.current.get(key) };
           })
         );
+        if (freshOffer) haptics.warning();
       },
       (error) => console.log('Offers listener error:', error)
     );
@@ -124,7 +133,8 @@ export default function RideRequestScreen() {
       await acceptCounterOffer(rideId, offer);
       // The ride listener hands over to tracking.
     } catch (error) {
-      Alert.alert('Could not take that offer', error.message || 'Please try again.');
+      haptics.error();
+      Alert.alert('Could not take that offer', error.message || 'It may have just run out. Please try another offer.');
     } finally {
       setTaking(null);
     }
@@ -136,7 +146,8 @@ export default function RideRequestScreen() {
     try {
       await raiseOffer(rideId, rideData, Number(rideData.offeredFare || rideData.fareEstimate) + by);
     } catch (error) {
-      Alert.alert('Could not raise your offer', 'Please try again.');
+      haptics.error();
+      Alert.alert('Could not raise your offer', 'Your offer is unchanged. Check your connection and try again.');
     } finally {
       setRaising(false);
     }
@@ -150,7 +161,8 @@ export default function RideRequestScreen() {
         femalePreferenceDropped: true,
       });
     } catch (error) {
-      Alert.alert('Could not update your ride', 'Please try again.');
+      haptics.error();
+      Alert.alert('Could not update your ride', 'We are still looking for a female driver. Check your connection and try again.');
     } finally {
       setWidening(false);
     }
@@ -189,6 +201,8 @@ export default function RideRequestScreen() {
       // Let the "driver found" card be read before handing over to tracking.
       if (data.status === 'accepted' && data.driverId && !hasNavigatedToTracking.current) {
         hasNavigatedToTracking.current = true;
+        // Once, guarded by the ref above: a driver has taken the job.
+        haptics.success();
         handoverTimer.current = setTimeout(() => {
           navigation.replace('RideTracking', { rideId });
         }, 2500);
@@ -207,13 +221,15 @@ export default function RideRequestScreen() {
         hasLeftScreen.current = true;
         if (data.cancelledBy === 'timeout') {
           // The server gave up after nobody took the job.
-          Alert.alert('No drivers found', 'No drivers were found. Please try again.');
+          haptics.warning();
+          Alert.alert('No drivers found', 'No driver was free to take your ride. Please try booking again in a few minutes.');
           navigation.popToTop();
           return;
         }
         if (data.cancelledBy === 'system' && data.cancelMessage) {
           // The server refused the booking (outside every city, or a promo
           // code that could not be used) and says why.
+          haptics.error();
           Alert.alert('Booking not accepted', data.cancelMessage);
           navigation.popToTop();
           return;
@@ -272,7 +288,8 @@ export default function RideRequestScreen() {
           } catch (error) {
             cancelledByMe.current = false;
             console.error('Failed to cancel ride:', error);
-            Alert.alert('Could not cancel', 'Please try again.');
+            haptics.error();
+            Alert.alert('Could not cancel', 'Check your connection and try again.');
             setCancelling(false);
           }
         },
@@ -307,6 +324,7 @@ export default function RideRequestScreen() {
     <SafeAreaView style={styles.container}>
       {initialRegion ? (
         <MapView
+          customMapStyle={PASSENGER_MAP_STYLE}
           ref={mapRef}
           provider={PROVIDER_GOOGLE}
           style={StyleSheet.absoluteFill}
@@ -499,11 +517,12 @@ export default function RideRequestScreen() {
                   const endsAt = o.seenAtMs && offerLength > 0 ? o.seenAtMs + offerLength : Number(o.expiresAtMs);
                   const left = Math.max(0, Math.round((endsAt - Date.now()) / 1000));
                   return (
-                    <Card key={o.id} style={styles.driverOffer}>
+                    <FadeIn key={o.id}>
+                    <Card style={styles.driverOffer}>
                       <Avatar name={o.driverName || 'D'} size={44} />
                       <View style={{ flex: 1 }}>
                         <View style={styles.offerNameRow}>
-                          <Text style={styles.offerName} numberOfLines={1}>{o.driverName}</Text>
+                          <Text style={styles.offerName} numberOfLines={1}>{o.driverName || 'Driver'}</Text>
                           {o.rating ? (
                             <View style={styles.rating}>
                               <Ionicons name="star" size={13} color={COLORS.star} />
@@ -518,15 +537,17 @@ export default function RideRequestScreen() {
                       <View style={styles.offerRight}>
                         <Text style={styles.offerPrice}>{money(o.price, rideData.currency)}</Text>
                         <Button
-                          title={taking === o.driverId ? '…' : 'Accept'}
+                          title="Accept"
                           size="small"
                           style={styles.acceptBtn}
                           onPress={() => takeOffer(o)}
                           disabled={!!taking}
-                          accessibilityLabel={`Accept ${o.driverName}'s offer of ${money(o.price, rideData.currency)}`}
+                          loading={taking === o.driverId}
+                          accessibilityLabel={`Accept ${o.driverName || 'this driver'}'s offer of ${money(o.price, rideData.currency)}`}
                         />
                       </View>
                     </Card>
+                    </FadeIn>
                   );
                 })}
               </View>
@@ -544,6 +565,7 @@ export default function RideRequestScreen() {
               disabled={cancelling}
               activeOpacity={0.8}
               accessibilityRole="button"
+              accessibilityState={{ disabled: cancelling, busy: cancelling }}
             >
               <Text style={styles.cancelText}>
                 {cancelling ? 'Cancelling…' : 'Cancel ride'}
@@ -553,7 +575,7 @@ export default function RideRequestScreen() {
         ) : null}
 
         {isAccepted ? (
-          <View style={styles.accepted}>
+          <FadeIn style={styles.accepted}>
             <View style={styles.foundRow}>
               <View style={styles.foundTick}>
                 <Ionicons name="checkmark" size={18} color={COLORS.midnight} />
@@ -583,7 +605,7 @@ export default function RideRequestScreen() {
             </View>
 
             <Text style={styles.handover}>Opening live tracking…</Text>
-          </View>
+          </FadeIn>
         ) : null}
       </Sheet>
       </View>

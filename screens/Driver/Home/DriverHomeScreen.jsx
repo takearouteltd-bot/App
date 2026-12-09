@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { Text } from '../../../components/ui/Text';
 import { minutesText } from '../../../utils/format';
+import { haptics } from '../../../utils/haptics';
 import { Alert } from '../../../components/ui/alert';
 import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
 import StaticMarker from '../../../components/StaticMarker';
@@ -575,7 +576,8 @@ export default function DriverHomeScreen() {
       setIsOnline(!isOnline);
     } catch (error) {
       console.log('Status update error:', error);
-      Alert.alert('Could not update', 'Failed to change your status. Please try again.');
+      haptics.error();
+      Alert.alert('Could not change your status', 'Check your connection and try again.');
     }
   };
 
@@ -784,7 +786,11 @@ export default function DriverHomeScreen() {
     // A job whose price went up since it rang counts as new.
     const fresh = rides.filter((r) => !rungFor.current.has(ringKey(r)) || fareOf(r) > rungFor.current.get(ringKey(r)));
     fresh.forEach((r) => rungFor.current.set(ringKey(r), fareOf(r)));
-    if (fresh.length && !onRideRef.current) ringForNewJob(fresh[0]);
+    if (fresh.length && !onRideRef.current) {
+      ringForNewJob(fresh[0]);
+      // Felt as well as heard: once per new offer, like the ring.
+      haptics.warning();
+    }
     // Nothing left to take: stop ringing.
     if (!rides.length) stopJobRing();
     // A new GPS fix alone, with the same jobs at about the same distance,
@@ -1054,6 +1060,7 @@ export default function DriverHomeScreen() {
     } catch (error) {
       // The rules refuse an offer on a job that is no longer searching: it
       // was taken or cancelled while the card was on screen.
+      haptics.error();
       if (error?.code === 'permission-denied') {
         Alert.alert('Job gone', 'This job has already been taken or cancelled.', [
           { text: 'OK', onPress: () => advanceQueue() },
@@ -1213,9 +1220,11 @@ export default function DriverHomeScreen() {
         );
       });
 
+      haptics.success();
       navigation.replace('DriverRideInProgress', { rideId: ride.id });
     } catch (error) {
       console.log(error);
+      haptics.error();
       takenOver.current = false;
       // A refusal from the database rules: the job has gone, or something on
       // the account is stopping new jobs.
@@ -1379,7 +1388,7 @@ export default function DriverHomeScreen() {
             origin={offerMap.from}
             destination={offerMap.pickup}
             strokeWidth={4}
-            strokeColor="#8a9099"
+            strokeColor={COLORS.faint}
             onReady={(r) => setPickupLeg({ id: offerMap.id, minutes: r.duration, km: r.distance })}
           />
         ) : null}
@@ -1396,7 +1405,7 @@ export default function DriverHomeScreen() {
         {offerMap ? (
           <StaticMarker coordinate={offerMap.pickup} anchor={{ x: 0.5, y: 0.5 }}>
             <View style={styles.offerPickupPin}>
-              <Ionicons name="person" size={14} color={COLORS.white} />
+              <Ionicons name="person" size={14} color={COLORS.midnight} />
             </View>
           </StaticMarker>
         ) : null}
@@ -1445,9 +1454,10 @@ export default function DriverHomeScreen() {
 
           <TouchableOpacity
             style={[styles.goBtn, isOnline ? styles.goBtnOff : restUntil || cancelBlockUntil ? styles.goBtnRest : styles.goBtnOn]}
-            onPress={toggleOnlineStatus}
+            onPress={() => { haptics.tap(); toggleOnlineStatus(); }}
             activeOpacity={0.85}
             accessibilityRole="button"
+            accessibilityLabel={isOnline ? 'Go offline' : 'Go online'}
           >
             <Text style={[styles.goBtnText, isOnline && { color: COLORS.red }]} numberOfLines={1}>
               {isOnline ? 'Go offline' : 'Go online'}
@@ -1459,28 +1469,28 @@ export default function DriverHomeScreen() {
           <View style={styles.toggleRow}>
           <TouchableOpacity
             style={[styles.cashToggle, !cashJobs && styles.cashToggleOff]}
-            onPress={toggleCashJobs}
+            onPress={() => { haptics.select(); toggleCashJobs(); }}
             activeOpacity={0.85}
             accessibilityRole="switch"
             accessibilityState={{ checked: cashJobs }}
             accessibilityLabel="Cash jobs"
           >
             <Ionicons name="cash-outline" size={16} color={cashJobs ? COLORS.midnight : COLORS.red} />
-            <Text style={[styles.cashToggleText, !cashJobs && { color: COLORS.red }]}>
+            <Text style={[styles.cashToggleText, !cashJobs && { color: COLORS.red }]} numberOfLines={1}>
               {cashJobs ? 'Cash jobs on' : 'Cash jobs off'}
             </Text>
           </TouchableOpacity>
           {/* Offered the next job near the drop-off while on a trip. */}
           <TouchableOpacity
             style={styles.cashToggle}
-            onPress={toggleFollowOn}
+            onPress={() => { haptics.select(); toggleFollowOn(); }}
             activeOpacity={0.85}
             accessibilityRole="switch"
             accessibilityState={{ checked: followOnJobs }}
             accessibilityLabel="Follow-on jobs"
           >
             <Ionicons name="arrow-redo-outline" size={16} color={followOnJobs ? COLORS.midnight : COLORS.muted} />
-            <Text style={[styles.cashToggleText, !followOnJobs && { color: COLORS.muted }]}>
+            <Text style={[styles.cashToggleText, !followOnJobs && { color: COLORS.muted }]} numberOfLines={1}>
               {followOnJobs ? 'Follow-on jobs on' : 'Follow-on jobs off'}
             </Text>
           </TouchableOpacity>
@@ -1493,7 +1503,7 @@ export default function DriverHomeScreen() {
               accessibilityLabel="Booked jobs"
             >
               <Ionicons name="calendar-outline" size={16} color={COLORS.lime} />
-              <Text style={[styles.cashToggleText, { color: COLORS.white }]}>
+              <Text style={[styles.cashToggleText, { color: COLORS.white }]} numberOfLines={1}>
                 {bookedJobs.length === 1 ? '1 booked job' : `${bookedJobs.length} booked jobs`} · next {bookedWhen(bookedJobs[0].pickupAt)}
               </Text>
             </TouchableOpacity>
@@ -1507,7 +1517,7 @@ export default function DriverHomeScreen() {
             accessibilityLabel="Job types"
           >
             <Ionicons name="options-outline" size={16} color={COLORS.midnight} />
-            <Text style={styles.cashToggleText}>
+            <Text style={styles.cashToggleText} numberOfLines={1}>
               {(() => {
                 const all = jobChoices(vehicleType);
                 const on = jobTypes ? all.filter((c) => jobTypes.includes(c.id)).length : all.length;
@@ -1525,7 +1535,7 @@ export default function DriverHomeScreen() {
               accessibilityLabel="Lowest fare"
             >
               <Ionicons name="pricetag-outline" size={16} color={COLORS.midnight} />
-              <Text style={styles.cashToggleText}>Jobs from {currencySymbol()}{minJobFare}</Text>
+              <Text style={styles.cashToggleText} numberOfLines={1}>Jobs from {currencySymbol()}{minJobFare}</Text>
             </TouchableOpacity>
           ) : null}
           {/* Where they get jobs; chosen in Account. */}
@@ -1538,7 +1548,7 @@ export default function DriverHomeScreen() {
               accessibilityLabel="Working city"
             >
               <Ionicons name="navigate-outline" size={16} color={COLORS.midnight} />
-              <Text style={styles.cashToggleText}>
+              <Text style={styles.cashToggleText} numberOfLines={1}>
                 {workingCityId ? `${cityLabel || 'One city'} jobs only` : 'Jobs from any city'}
                 {workingCityAuto ? ' (auto)' : ''}
               </Text>
@@ -1652,6 +1662,8 @@ export default function DriverHomeScreen() {
             style={styles.earnings}
             activeOpacity={0.9}
             onPress={() => navigation.navigate('Earnings', { screen: 'EarningsScreen' })}
+            accessibilityRole="button"
+            accessibilityHint="Opens your earnings"
           >
             <View style={{ flex: 1 }}>
               <View style={styles.earningsHead}>
@@ -1669,7 +1681,7 @@ export default function DriverHomeScreen() {
                   />
                 </TouchableOpacity>
               </View>
-              <Text style={styles.earningsValue}>
+              <Text style={styles.earningsValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
                 {hideEarnings ? '••••' : `${currencySymbol()}${earningsToday.toFixed(2)}`}
               </Text>
               <Text style={styles.earningsSub}>
@@ -1679,7 +1691,7 @@ export default function DriverHomeScreen() {
 
             <View style={styles.walletBox}>
               <Text style={styles.walletLabel}>Wallet</Text>
-              <Text style={styles.walletValue}>
+              <Text style={styles.walletValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
                 {hideEarnings ? '••••' : `${currencySymbol()}${walletBalance.toFixed(2)}`}
               </Text>
             </View>
@@ -1765,7 +1777,7 @@ export default function DriverHomeScreen() {
                   <Chip label={`${currentRide.fare.surgeMultiplier}× busy`} icon="flash" />
                 ) : null}
               </View>
-              <Text style={TYPE.figure}>
+              <Text style={TYPE.figure} numberOfLines={1}>
                 {currencySymbol()}
                 {Number(currentRide.fareEstimate || 0).toFixed(2)}
               </Text>
@@ -1936,17 +1948,17 @@ const styles = StyleSheet.create({
   toggleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACE[2] },
   bookedChip: { backgroundColor: COLORS.midnight, borderColor: COLORS.midnight },
   cashToggle: {
-    flexDirection: 'row', alignItems: 'center', gap: SPACE[2], alignSelf: 'flex-start',
+    flexDirection: 'row', alignItems: 'center', gap: SPACE[2], alignSelf: 'flex-start', maxWidth: '100%',
     backgroundColor: COLORS.white, borderRadius: RADIUS.pill,
     paddingHorizontal: SPACE[3], paddingVertical: SPACE[2], marginTop: SPACE[2], ...SHADOW.float,
   },
   cashToggleOff: { borderWidth: 1, borderColor: COLORS.red },
-  cashToggleText: { fontSize: 13, fontWeight: '700', color: COLORS.midnight },
+  cashToggleText: { fontSize: 13, fontWeight: '700', color: COLORS.midnight, flexShrink: 1 },
   acceptWrap: { borderRadius: RADIUS.pill, overflow: 'hidden' },
   countdownTrack: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 5, backgroundColor: 'rgba(255,255,255,0.18)' },
   countdownFill: { height: 5, backgroundColor: COLORS.lime },
   offerPickupPin: {
-    width: 30, height: 30, borderRadius: 15, backgroundColor: '#2f6fde',
+    width: 30, height: 30, borderRadius: 15, backgroundColor: COLORS.lime,
     borderWidth: 3, borderColor: COLORS.white, alignItems: 'center', justifyContent: 'center', ...SHADOW.float,
   },
   offerDropPin: {
@@ -2009,7 +2021,7 @@ const styles = StyleSheet.create({
     borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: COLORS.midnightLine,
   },
   walletLabel: { ...TYPE.small, color: COLORS.onDark },
-  walletValue: { fontSize: 17, fontWeight: '800', color: COLORS.white, marginTop: 2 },
+  walletValue: { fontSize: 17, fontWeight: '800', color: COLORS.white, marginTop: 2, fontVariant: ['tabular-nums'] },
 
   locationCard: {
     backgroundColor: COLORS.white, borderRadius: RADIUS.lg, paddingHorizontal: SPACE[2],
@@ -2040,7 +2052,7 @@ const styles = StyleSheet.create({
   counterRow: { flexDirection: 'row', gap: SPACE[2], marginTop: SPACE[3] },
   bidBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(10, 15, 30, 0.55)',
+    backgroundColor: COLORS.overlay,
     justifyContent: 'center',
     paddingHorizontal: SPACE[5],
   },
@@ -2068,7 +2080,7 @@ const styles = StyleSheet.create({
     gap: SPACE[2],
   },
   bidTitle: { color: COLORS.lime, fontWeight: '900', fontSize: 16, letterSpacing: 1 },
-  bidText: { color: COLORS.white, fontSize: 13, fontWeight: '600', flex: 1 },
+  bidText: { ...TYPE.small, color: COLORS.white, fontWeight: '600', flex: 1 },
   counterChip: { flex: 1, backgroundColor: COLORS.limeSoft, borderColor: COLORS.midnight, borderWidth: 2 },
   counterSent: { ...TYPE.small, textAlign: 'center', marginTop: SPACE[3], color: COLORS.midnight, fontWeight: '600' },
   decline: { marginTop: SPACE[2] },
@@ -2077,12 +2089,12 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: SPACE[2],
     backgroundColor: COLORS.lime,
-    borderRadius: 12,
+    borderRadius: RADIUS.sm,
     paddingVertical: SPACE[2],
     paddingHorizontal: SPACE[3],
     marginBottom: SPACE[3],
   },
-  fleetBannerText: { flex: 1, color: COLORS.midnight, fontWeight: '600' },
+  fleetBannerText: { ...TYPE.small, flex: 1, color: COLORS.midnight, fontWeight: '600' },
   // Decline and Next job side by side when more than one job is waiting.
   declineRow: { flexDirection: 'row', gap: SPACE[2] },
   declineHalf: { flex: 1 },

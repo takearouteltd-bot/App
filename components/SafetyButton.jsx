@@ -9,6 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth, db } from '../config/firebase';
 import { COLORS, TYPE, SPACE, SHADOW, ListRow, Button, Sheet } from './ui/kit';
+import { haptics } from '../utils/haptics';
 
 import { Alert, AlertHost } from './ui/alert';
 export default function SafetyButton({ role = 'rider', rideId, style }) {
@@ -25,25 +26,37 @@ export default function SafetyButton({ role = 'rider', rideId, style }) {
 
   const call = (number) => {
     setOpen(false);
-    Linking.openURL(`tel:${number}`).catch(() =>
-      Alert.alert('Could not open the dialler', `Dial ${number} from your phone.`)
-    );
+    Linking.openURL(`tel:${number}`).catch(() => {
+      haptics.error();
+      Alert.alert('Could not open the dialler', `Dial ${number} from your phone.`);
+    });
   };
 
   return (
     <>
       <TouchableOpacity
-        onPress={() => setOpen(true)}
+        onPress={() => {
+          // Feels the same as the round map buttons beside it (IconButton).
+          haptics.select();
+          setOpen(true);
+        }}
         style={[styles.btn, SHADOW.float, style]}
         activeOpacity={0.8}
+        hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel="Safety options"
+        accessibilityHint="Call 999, 101 or your emergency contact"
       >
         <Ionicons name="shield-checkmark" size={20} color={COLORS.lime} />
       </TouchableOpacity>
 
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)} />
+        <Pressable
+          style={styles.backdrop}
+          onPress={() => setOpen(false)}
+          accessibilityRole="button"
+          accessibilityLabel="Close safety options"
+        />
         <Sheet>
           <Text style={TYPE.title}>Safety</Text>
           <Text style={[TYPE.small, { marginTop: SPACE[1], marginBottom: SPACE[2] }]}>
