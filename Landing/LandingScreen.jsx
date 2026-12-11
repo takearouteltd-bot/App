@@ -53,12 +53,14 @@ export default function LandingScreen({ navigation }) {
 const styles = StyleSheet.create({
   safe: { backgroundColor: COLORS.white },
   body: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACE[6] },
+  // The logo artwork is on black (white TAXI lettering), so it sits in a black
+  // tile like the app icon.
   logoWrap: {
     width: 128, height: 128, borderRadius: RADIUS.lg + 8,
-    backgroundColor: COLORS.surface,
+    backgroundColor: '#000000', overflow: 'hidden',
     alignItems: 'center', justifyContent: 'center',
   },
-  logo: { width: 96, height: 96 },
+  logo: { width: 128, height: 128 },
   wordmark: { ...TYPE.display, marginTop: SPACE[6] },
   tagline: { ...TYPE.body, color: COLORS.muted, marginTop: SPACE[2] },
 
