@@ -300,5 +300,5 @@ const styles = StyleSheet.create({
   editBtn: { alignSelf: "flex-start", marginTop: SPACE[4] },
   facts: { marginTop: SPACE[6] },
   footer: { alignItems: "center", marginTop: SPACE[10], gap: SPACE[2] },
-  footerLogo: { width: 40, height: 40, opacity: 0.6 },
+  footerLogo: { width: 40, height: 40, borderRadius: 10 },
 });
