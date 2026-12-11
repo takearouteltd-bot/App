@@ -148,7 +148,7 @@
         "react-native-fbsdk-next",
         {
           "appID": "2623851568110432",
-          "clientToken": "FB_CLIENT_TOKEN",
+          "clientToken": "e3bc2c93c006b167154902472e9ec7c0",
           "displayName": "TakeARoute",
           "scheme": "fb2623851568110432",
           "advertiserIDCollectionEnabled": true,
