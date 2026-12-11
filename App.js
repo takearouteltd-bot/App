@@ -22,6 +22,7 @@ import { installGlobalErrorLogging } from "./utils/errorLog";
 import { confirmDeleteAccount } from "./utils/deleteAccount";
 import * as NativeSplash from "expo-splash-screen";
 import { startAppConfigSync } from "./utils/appConfig";
+import { startFacebookAds } from "./utils/facebookAds";
 import {
   registerForPushNotifications,
   onNotificationOpened,
@@ -315,6 +316,14 @@ export default function App() {
   // left covering the app.
   useEffect(() => {
     if (!initializing) NativeSplash.hideAsync().catch(() => {});
+  }, [initializing]);
+
+  // Facebook ads measurement: starts once the app is on screen, because the
+  // iPhone "Allow tracking?" question can only show over a visible app.
+  useEffect(() => {
+    if (initializing) return;
+    const t = setTimeout(() => { startFacebookAds(); }, 1000);
+    return () => clearTimeout(t);
   }, [initializing]);
 
   /* ---------------- notification taps ---------------- */
