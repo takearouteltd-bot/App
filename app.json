@@ -11,7 +11,7 @@
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "cover",
-      "backgroundColor": "#00124E"
+      "backgroundColor": "#000000"
     },
     "ios": {
       "supportsTablet": false,
@@ -33,7 +33,7 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon-fg.png",
-        "backgroundColor": "#020D1F"
+        "backgroundColor": "#000000"
       },
       "edgeToEdgeEnabled": true,
       "googleServicesFile": "./google-services.json",
@@ -115,19 +115,19 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#00124E",
+          "backgroundColor": "#000000",
           "image": "./assets/splash-logo.png",
           "imageWidth": 200,
           "ios": {
             "image": "./assets/splash-icon.png",
             "resizeMode": "cover",
-            "backgroundColor": "#00124E",
+            "backgroundColor": "#000000",
             "enableFullScreenImage_legacy": true
           },
           "android": {
             "image": "./assets/splash-logo.png",
             "imageWidth": 200,
-            "backgroundColor": "#00124E"
+            "backgroundColor": "#000000"
           }
         }
       ],
