@@ -2,7 +2,7 @@
   "expo": {
     "name": "TakeARoute",
     "slug": "takearoute",
-    "version": "1.0.50",
+    "version": "1.0.51",
     "orientation": "portrait",
     "icon": "./assets/app-icon.png",
     "scheme": "takearoute",
@@ -16,14 +16,22 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.takearoute.app",
-      "buildNumber": "47",
+      "buildNumber": "48",
       "googleServicesFile": "./GoogleService-Info.plist",
       "config": {
         "googleMapsApiKey": "AIzaSyD2FkUIMuw3hkXi827QxnI8W1w2XX_KGd8"
       },
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSMicrophoneUsageDescription": "TakeARoute plays job and trip alert sounds. It never records you."
+        "NSMicrophoneUsageDescription": "TakeARoute plays job and trip alert sounds. It never records you.",
+        "SKAdNetworkItems": [
+          {
+            "SKAdNetworkIdentifier": "v9wttpbfk9.skadnetwork"
+          },
+          {
+            "SKAdNetworkIdentifier": "n38lu8286q.skadnetwork"
+          }
+        ]
       },
       "entitlements": {
         "aps-environment": "production",
@@ -45,9 +53,10 @@
       },
       "permissions": [
         "POST_NOTIFICATIONS",
-        "VIBRATE"
+        "VIBRATE",
+        "com.google.android.gms.permission.AD_ID"
       ],
-      "versionCode": 47,
+      "versionCode": 48,
       "blockedPermissions": [
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ]
@@ -134,7 +143,26 @@
       "./plugins/withLightOnly",
       "./plugins/withNotificationColorOverride",
       "./plugins/withReleaseSigning",
-      "./plugins/withPodsMinimumIos"
+      "./plugins/withPodsMinimumIos",
+      [
+        "react-native-fbsdk-next",
+        {
+          "appID": "2623851568110432",
+          "clientToken": "e3bc2c93c006b167154902472e9ec7c0",
+          "displayName": "TakeARoute",
+          "scheme": "fb2623851568110432",
+          "advertiserIDCollectionEnabled": true,
+          "autoLogAppEventsEnabled": true,
+          "isAutoInitEnabled": false,
+          "iosUserTrackingPermission": "TakeARoute uses this to see which of our Facebook and Instagram ads brought you to the app. We never sell your data."
+        }
+      ],
+      [
+        "expo-tracking-transparency",
+        {
+          "userTrackingPermission": "TakeARoute uses this to see which of our Facebook and Instagram ads brought you to the app. We never sell your data."
+        }
+      ]
     ]
   }
 }
