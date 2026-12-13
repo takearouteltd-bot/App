@@ -52,6 +52,7 @@ module.exports = (deps) => {
   const belowMinFare = deps.belowMinFare || (() => false);
   const {HttpsError} = functions.https;
   const {FieldValue, Timestamp} = require("firebase-admin/firestore");
+  const {idOf} = require("./ids");
   const out = {};
 
   /**
@@ -410,9 +411,9 @@ module.exports = (deps) => {
   out.answerFollowOnJob = functions.https.onCall(async (data, context) => {
     const uid = context.auth && context.auth.uid;
     if (!uid) throw new HttpsError("unauthenticated", "Sign in.");
-    const rideId = String((data && data.rideId) || "").slice(0, 128);
+    const rideId = idOf(data && data.rideId, "job");
     const answer = data && data.answer;
-    if (!rideId || !["accept", "decline", "drop"].includes(answer)) {
+    if (!["accept", "decline", "drop"].includes(answer)) {
       throw new HttpsError("invalid-argument", "Missing job or answer.");
     }
     const rideRef = db.collection("rides").doc(rideId);

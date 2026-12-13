@@ -372,6 +372,59 @@ assert.equal(val(r.status), 'searching');
 assert.notEqual(val(r.appReview), true);
 await adminSet(`rides/${id}`, { status: 'completed' }, true);
 
+step('audit 13 Dec 2026, C2: the VAT is the server\'s; a promo code that is not letters and numbers is refused before drivers see the job');
+await adminSet('promoCodes/VAT10', { code: 'VAT10', percent: 10, active: true });
+id = await book(R, rider, REDDITCH, { promoCode: 'VAT10', discount: 0.1, total: 4.86, vatPercent: 900 });
+r = await settled(id);
+assert.equal(val(r.status), 'searching');
+assert.equal(Number(val(r.fare.mapValue.fields.vatPercent)), 20);
+assert.equal(Number(val(r.priceCheck.mapValue.fields.vatPercent)), 20);
+assert.equal(val((await adminGet(`promoCodes/VAT10/uses/${rider}`)).rideId), id, 'live only once the code was taken');
+await adminSet(`rides/${id}`, { status: 'completed' }, true);
+for (const bad of ['VAT10/uses/x', 'vat10', '__x__']) {
+  id = await book(R2, rider2, REDDITCH, { promoCode: bad, discount: 0.1, total: 4.86 });
+  r = await refused(id);
+  assert.equal(val(r.status), 'cancelled', bad); assert.equal(val(r.cancelReason), 'promo_invalid', bad);
+  assert.notEqual(val(r.pricing), 'checked', bad);
+}
+
+step('audit 13 Dec 2026, H1: a passenger cannot book with web-booking, office or end-of-trip fields');
+for (const extra of [{ channel: 'web' }, { webPayment: { intentId: 'pi_x', status: 'authorised' } },
+  { trackToken: 'abc' }, { bookedBy: { via: 'web' } }, { collectBy: 'online' }, { account: { id: 'a1' } },
+  { customer: { name: 'x' } }, { endedEarlyBy: 'driver' }, { cancellationFeePaid: true }]) {
+  await assert.rejects(addDoc(collection(R.db, 'rides'), {
+    riderId: rider, driverId: null, status: 'searching', rideType: 'RouteMini',
+    pickupLocation: REDDITCH, dropoffLocation: { latitude: 52.31, longitude: -1.94, address: 'Town' },
+    fare: { total: FULL, discount: 0, promoCode: null, vatPercent: 20 }, cityId: null, paymentMethod: 'card',
+    waitingPolicy: { freeMinutes: 60, ratePerMinute: 0, maxCharge: 0 }, ...extra,
+  }), /permission/i, JSON.stringify(extra));
+}
+await assert.rejects(book(R, rider, REDDITCH, { fullTotal: 1 }), /permission/i, 'fare.fullTotal');
+
+step('audit 13 Dec 2026, C1: chat messages carry only chat fields; ids with a slash are refused');
+id = await book(R, rider, REDDITCH);
+await settled(id);
+const msg = { senderId: rider, senderType: 'rider', text: 'Hello', timestamp: new Date(), read: false };
+await addDoc(collection(R.db, 'rides', id, 'messages'), msg);
+await assert.rejects(addDoc(collection(R.db, 'rides', id, 'messages'),
+  { ...msg, paymentIntentId: 'pi_other', paymentStatus: 'authorized', extendedTrip: { state: 'approved' } }), /permission/i);
+await assert.rejects(addDoc(collection(R.db, 'rides', id, 'messages'), { ...msg, text: 'x'.repeat(2001) }), /permission/i);
+for (const [name, data] of [['answerExtendedTrip', { rideId: `${id}/messages/m1`, approve: true }],
+  ['requestDestinationChange', { rideId: `${id}/messages/m1`, destination: {} }],
+  ['answerFollowOnJob', { rideId: `${id}/messages/m1`, answer: 'accept' }]]) {
+  await assert.rejects(R.call(name, data), (e) => e.code === 'functions/invalid-argument', name);
+}
+await adminSet(`rides/${id}`, { status: 'completed' }, true);
+
+step('audit 13 Dec 2026, C3: a driver\'s heading and speed are numbers, never text');
+await setDoc(doc(D.db, 'driverLocations', drv), { latitude: 52.3, longitude: -1.9, heading: 90, speedKph: 30 });
+await setDoc(doc(D.db, 'driverLocations', drv), { latitude: 52.3, longitude: -1.9, heading: null, speedKph: null });
+await assert.rejects(setDoc(doc(D.db, 'driverLocations', drv),
+  { latitude: 52.3, longitude: -1.9, heading: '0deg)"><img src=x onerror=alert(1)>' }), /permission/i);
+await updateDoc(doc(D.db, 'drivers', drv), { heading: 180, speedKph: 12 });
+await assert.rejects(updateDoc(doc(D.db, 'drivers', drv), { heading: '<img src=x onerror=alert(1)>' }), /permission/i);
+await assert.rejects(updateDoc(doc(D.db, 'drivers', drv), { speedKph: 'fast' }), /permission/i);
+
 fake.close();
 console.log('ALL BOOKING CHECKS PASSED');
 process.exit(0);

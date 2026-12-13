@@ -48,6 +48,13 @@ const fake = http.createServer((req, res) => {
       if (s.paid && !s.pi) s.pi = { id: 'pi_' + m[1], object: 'payment_intent', status: 'requires_capture', amount: s.amount };
       return json({ id: m[1], object: 'checkout.session', status: s.expired ? 'expired' : s.paid ? 'complete' : 'open', payment_intent: s.pi || null });
     }
+    // The server looks a hold up before it releases or takes it: it must be
+    // this booking's (metadata.webRideId, set on the checkout).
+    m = p.match(/^\/v1\/payment_intents\/pi_(cs_test_\d+)$/);
+    if (m && req.method === 'GET') {
+      const s = sessions[m[1]] || {};
+      return json({ id: 'pi_' + m[1], object: 'payment_intent', status: 'requires_capture', amount: s.amount, metadata: { webRideId: s.meta } });
+    }
     m = p.match(/^\/v1\/payment_intents\/(pi_[\w]+)\/(capture|cancel)$/);
     if (m) {
       stripeCalls.push({ p, form });
@@ -261,6 +268,23 @@ await assert.rejects(C.call('webBook', { token, pickup: PICK, dropoff: DROP, pas
 await assert.rejects(C.call('webQuote', { token, pickup: PICK, dropoff: DROP }), /booking is closed/);
 assert.equal((await C.call('webSession', { token })).phoneEnding, '555');
 await adminSet(`fleets/${f.fleetId}`, { status: 'active' }, true);
+
+step('audit 13 Dec 2026, H1: a ride that only looks like a web booking, or a hold that is not the booking\'s, is never released or taken');
+const holdOf = (cs) => `pi_${cs}`;
+const cs6 = (await C.call('webBook', { token, pickup: PICK, dropoff: DROP, passengers: 1, rideType: 'RouteMini', pay: 'card' })).checkoutUrl.split('/').pop();
+sessions[cs6].paid = true;
+const calls = () => stripeCalls.filter((c) => c.p.includes(holdOf(cs6))).length;
+const before = calls();
+// An app booking carrying web fields (the rules now refuse these at booking).
+await adminSet('rides/fakeweb1', { status: 'accepted', riderId: 'someone', source: 'app', channel: 'web', fleetId: f.fleetId,
+  webPayment: { status: 'authorised', intentId: holdOf(cs6) } });
+await adminSet('rides/fakeweb1', { status: 'cancelled' }, true);
+// A real-looking web booking pointing at another booking's hold.
+await adminSet('rides/fakeweb2', { status: 'accepted', source: 'phone', channel: 'web', fleetId: f.fleetId, bookedBy: { uid: null, name: 'Web booking', via: 'web' },
+  fare: { total: 7.8 }, webPayment: { status: 'authorised', intentId: holdOf(cs6) } });
+await adminSet('rides/fakeweb2', { status: 'cancelled' }, true);
+await new Promise((r) => setTimeout(r, 5000));
+assert.equal(calls(), before, 'no release or capture of another booking\'s hold');
 
 step('switched off: the page closes');
 await O.call('saveFleetWebBooking', { enabled: false });

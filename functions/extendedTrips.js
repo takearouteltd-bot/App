@@ -52,6 +52,7 @@ module.exports = (deps) => {
     rideCurrency, emailMoney, paymentAlerts} = deps;
   const {HttpsError} = functions.https;
   const {FieldValue, Timestamp} = require("firebase-admin/firestore");
+  const {idOf, paymentIsForRide} = require("./ids");
   const rides = db.collection("rides");
   const out = {};
 
@@ -198,12 +199,18 @@ module.exports = (deps) => {
       return "collect";
     }
 
-    // Card: the same card the trip was paid with, off session.
+    // Card: the same card the trip was paid with, off session. Only a
+    // payment the server placed for this very ride says which card that is
+    // (audit 13 Dec 2026, C1): never a card named by anything else.
     const attempt = Number(et.attempt) || 1;
     const amount = Math.round(Number(et.extra) * 100);
     let intent = null;
     let failure = null;
     try {
+      if (!(await paymentIsForRide(db, ride.paymentIntentId, rideId))) {
+        throw Object.assign(new Error("Not this trip's payment."),
+            {code: "hold_not_for_ride"});
+      }
       const first = await stripe.paymentIntents.retrieve(ride.paymentIntentId);
       const pm = first.payment_method && first.payment_method.id ?
         first.payment_method.id : first.payment_method;
@@ -316,9 +323,7 @@ module.exports = (deps) => {
           throw new HttpsError("unauthenticated", "Please sign in.");
         }
         const uid = context.auth.uid;
-        const rideId = data && typeof data.rideId === "string" ?
-          data.rideId : "";
-        if (!rideId) throw new HttpsError("invalid-argument", "Missing ride.");
+        const rideId = idOf(data && data.rideId, "trip");
         const approve = Boolean(data && data.approve === true);
         const ref = rides.doc(rideId);
         const done = await db.runTransaction(async (tx) => {
@@ -379,9 +384,7 @@ module.exports = (deps) => {
   out.decideExtendedTrip = functions.runWith({secrets: STRIPE_SECRETS})
       .https.onCall(async (data, context) => {
         const uid = await paymentAlerts.assertAdmin(context);
-        const rideId = data && typeof data.rideId === "string" ?
-          data.rideId : "";
-        if (!rideId) throw new HttpsError("invalid-argument", "Missing ride.");
+        const rideId = idOf(data && data.rideId, "trip");
         const charge = Boolean(data && data.charge === true);
         const note = String((data && data.note) || "").slice(0, 500);
         const ref = rides.doc(rideId);

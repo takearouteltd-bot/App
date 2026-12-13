@@ -86,6 +86,7 @@ module.exports = (deps) => {
   const {HttpsError} = functions.https;
   const {FieldValue, Timestamp} = require("firebase-admin/firestore");
   const contactsLib = require("./customerContact")({functions, db});
+  const ids = require("./ids");
   const out = {};
   const SECRETS = STRIPE_SECRETS.concat(TWILIO_SECRETS || []);
 
@@ -707,13 +708,9 @@ module.exports = (deps) => {
     return context.auth.uid;
   }
 
-  const rideIdOf = (data) => {
-    const id = data && typeof data.rideId === "string" ? data.rideId : "";
-    if (!id || id.length > 128) {
-      throw new HttpsError("invalid-argument", "Missing trip.");
-    }
-    return id;
-  };
+  // The trip's id, checked: no slash, so it can only ever name a ride
+  // (ids.js; audit 13 Dec 2026, C1).
+  const rideIdOf = (data) => ids.idOf(data && data.rideId, "trip");
 
   /* ---------------------- 1. in the passenger's app ------------------- */
 

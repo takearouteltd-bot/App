@@ -101,6 +101,7 @@ module.exports = (deps) => {
   const {HttpsError} = functions.https;
   const {FieldValue, Timestamp} = require("firebase-admin/firestore");
   const {waitThen} = require("./offerTimer");
+  const {idOf, paymentIsForRide} = require("./ids");
   const out = {};
 
   const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
@@ -386,6 +387,13 @@ module.exports = (deps) => {
         !ride.paymentIntentId || ride.paymentStatus !== "authorized") {
       return {how: "none"};
     }
+    // Only a hold the server placed for this very ride (audit 13 Dec 2026,
+    // C1): never raise or copy a card hold named by anything else.
+    if (!(await paymentIsForRide(db, ride.paymentIntentId, rideId))) {
+      console.error("Hold raise: the hold is not this ride's", rideId,
+          ride.paymentIntentId);
+      return {how: "none"};
+    }
     const want = Math.round(total * 100);
     const holds = Array.isArray(ride.extraHolds) ? ride.extraHolds : [];
     const extra = holds.reduce((s, h) => s + (Number(h.amount) || 0), 0);
@@ -570,10 +578,8 @@ module.exports = (deps) => {
           throw new HttpsError("unauthenticated", "Please sign in.");
         }
         const uid = context.auth.uid;
-        const rideId = data && typeof data.rideId === "string" ?
-          data.rideId : "";
+        const rideId = idOf(data && data.rideId, "trip");
         const to = place(data && data.destination);
-        if (!rideId) throw new HttpsError("invalid-argument", "Missing trip.");
         if (!to) {
           throw new HttpsError("invalid-argument",
               "Choose the new destination from the list.");
@@ -714,8 +720,7 @@ module.exports = (deps) => {
           throw new HttpsError("unauthenticated", "Please sign in.");
         }
         const uid = context.auth.uid;
-        const rideId = data && typeof data.rideId === "string" ?
-          data.rideId : "";
+        const rideId = idOf(data && data.rideId, "trip");
         const n = Number(data && data.n);
         const accept = data && data.accept === true;
         if (!rideId || !Number.isFinite(n)) {

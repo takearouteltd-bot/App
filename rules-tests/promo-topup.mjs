@@ -26,13 +26,20 @@ const until = async (fn, what) => {
 };
 const step = (s) => console.log('•', s);
 const P = { lat: 51.5, lng: -0.1 };
-// As checkAppFare leaves an app booking: priced by the server, which wrote
-// the promo's money itself (priceCheck.discountAmount).
-const ride = (id, fare, extra = {}) => adminSet(`rides/${id}`, Object.assign({
-  status: 'in_progress', riderId: 'r1', driverId: 'd1', paymentMethod: 'cash', currency: 'GBP',
-  pickupLocation: P, dropoffLocation: P, fare,
-  pricing: 'checked', priceCheck: { discountAmount: Number(fare.discountAmount) || 0 },
-}, extra));
+// As checkAppFare and checkNewRide leave an app booking: priced by the
+// server, which wrote the promo's money itself (priceCheck.discountAmount,
+// priceCheck.vatPercent), and the passenger's use of the code names this ride.
+const ride = async (id, fare, extra = {}, { use = true } = {}) => {
+  const data = Object.assign({
+    status: 'in_progress', riderId: 'r1', driverId: 'd1', paymentMethod: 'cash', currency: 'GBP',
+    pickupLocation: P, dropoffLocation: P, fare,
+    pricing: 'checked', priceCheck: { discountAmount: Number(fare.discountAmount) || 0, vatPercent: 20 },
+  }, extra);
+  if (use && fare.promoCode) {
+    await adminSet(`promoCodes/${fare.promoCode}/uses/${data.riderId}`, { rideId: id, riderId: data.riderId });
+  }
+  await adminSet(`rides/${id}`, data);
+};
 const complete = (id) => patch(`rides/${id}`, { status: 'completed' });
 
 await adminSet('config/app', { currency: 'GBP' });
@@ -85,6 +92,22 @@ await sleep(4000);
 assert.equal(num((await adminGet('driverWallets/d1')).availableBalance), 15);
 assert.equal((await adminGet('rides/u1')).promoTopUpProcessed, undefined);
 assert.equal((await adminGet('rides/s1')).promoTopUpProcessed, undefined);
+
+step('VAT is the server\'s figure, not the booking\'s (audit 13 Dec 2026, C2)');
+await ride('v1', { subtotal: 10, discount: 0.1, discountAmount: 1, vatPercent: 900, total: 10.8, promoCode: 'TEN' });
+await complete('v1');
+await until(async () => num((await adminGet('rides/v1')).earnings?.mapValue?.fields?.promoTopUp) === 1.2, 'v1 top-up');
+assert.equal(num((await adminGet('driverWallets/d1')).availableBalance), 16.2);
+
+step('a code the server never took for this ride: no top-up (audit 13 Dec 2026, C2)');
+await ride('w1', { subtotal: 10, discount: 0.2, discountAmount: 2, vatPercent: 20, total: 9.6, promoCode: 'SAVE20' },
+  {}, { use: false });
+await adminSet('promoCodes/SAVE20/uses/r1', { rideId: 'some-other-ride', riderId: 'r1' });
+await complete('w1');
+await until(async () => (await adminGet('rides/w1')).paymentStatus?.stringValue === 'cash', 'w1 cash');
+await sleep(4000);
+assert.equal(num((await adminGet('driverWallets/d1')).availableBalance), 16.2);
+assert.equal((await adminGet('rides/w1')).promoTopUpProcessed, undefined);
 
 console.log('promo-topup: all passed');
 process.exit(0);

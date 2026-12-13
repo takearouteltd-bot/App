@@ -1,4 +1,6 @@
 const functions = require("firebase-functions");
+// Before anything opens a record: no id with a slash, server-wide (ids.js).
+require("./ids").guardDocIds();
 const {feeBlocked} = require("./platformFee");
 const {membershipOn} = require("./membershipSwitch");
 const {arrivalUnconfirmed} = require("./arrivalCheck");
@@ -2151,9 +2153,14 @@ function promoTopUpAmount(ride) {
     return 0;
   }
   if (ride.riderId && ride.riderId === ride.driverId) return 0;
-  const discount = Number(fare.discountAmount) || 0;
+  // The server's own figures from the price check (priceCheck, which only
+  // the server writes), never the booking's (audit 13 Dec 2026, C2). Checks
+  // from before 13 Dec carry no VAT figure: the fare's, within 0-20%.
+  const discount = Number(ride.priceCheck.discountAmount) || 0;
   if (!(discount > 0)) return 0;
-  const vat = Number(fare.vatPercent) || 0;
+  const vat = typeof ride.priceCheck.vatPercent === "number" ?
+    ride.priceCheck.vatPercent :
+    Math.min(20, Math.max(0, Number(fare.vatPercent) || 0));
   return Math.round(discount * (1 + vat / 100) * 100) / 100;
 }
 
@@ -2172,6 +2179,17 @@ exports.creditPromoTopUp = functions.firestore
       }
       const amount = promoTopUpAmount(after);
       if (!(amount > 0)) return null;
+      // Only a code the server took for this ride: the passenger's use of
+      // it names the ride (checkNewRide). A code written on a ride some
+      // other way is never paid (audit 13 Dec 2026, C2).
+      const code = after.fare && after.fare.promoCode;
+      const useSnap = promoCodeOk(code) && after.riderId ?
+        await db.collection("promoCodes").doc(code).collection("uses")
+            .doc(after.riderId).get().catch(() => null) : null;
+      if (!useSnap || !useSnap.exists || useSnap.data().rideId !== rideId) {
+        console.warn("Promo top-up: code not taken for this ride", rideId);
+        return null;
+      }
 
       const fleetId = after.fleetId || null;
       const walletRef = fleetId ?
@@ -4443,6 +4461,13 @@ async function checkAppFare(rideId, ride) {
       (Array.isArray(ride.stops) && ride.stops.length > 20)) {
     return refuse("bad_route", "We could not read this route. " + again);
   }
+  // A promo code is letters and numbers only, as the app's code box makes
+  // it (checkPromoCode): anything else names no code (audit 13 Dec 2026, C2).
+  const code = ride.fare && ride.fare.promoCode;
+  if (code != null && code !== "" && !promoCodeOk(code)) {
+    return refuse("promo_invalid", "That promo code isn't valid. Please " +
+      "book again without it.");
+  }
   const [priced, cfg] = await Promise.all([
     fleetShared.priceAppRide(ride), loadAppConfig()]);
   const raw = priced.raw || {};
@@ -4507,21 +4532,40 @@ async function checkAppFare(rideId, ride) {
   // times the code's percentage; the code itself is checked next.
   const discountAmount = Math.round(fare.subtotal * discount * 100) / 100;
   check.discountAmount = discountAmount;
+  // VAT is the server's figure too: the promo top-up adds it to the
+  // discount, so an app's own fare.vatPercent would be paid (audit 13 Dec
+  // 2026, C2).
+  check.vatPercent = Number(fare.vatPercent) || 0;
   // One driver at a time: on nobody's list until the first driver is chosen
   // (appOffers.pendingOffer), in the same write that lets drivers see it.
   const held = appOffers.sequentialFor(ride) && !ride.offer ?
     {offer: appOffers.pendingOffer()} : {};
+  // What lets drivers see the job. With a promo code it is written only
+  // once the code has been taken for this ride (checkNewRide), so a code
+  // that fails, or a check that breaks half way, never leaves a discounted
+  // job out for drivers.
+  const live = {...held, "pricing": "checked"};
   await db.collection("rides").doc(rideId).update({
-    ...held,
-    "pricing": "checked",
+    ...(code ? {} : live),
     "priceCheck": check,
     "fareEstimate": price,
     "fare.discountAmount": discountAmount,
+    "fare.vatPercent": check.vatPercent,
     "currency": cfg.currency,
     "waitingPolicy": cfg.waiting,
     "cancellationPolicy": cancellationTerms(cfg.cancellation, price),
   });
-  return true;
+  return code ? {live} : {live: null};
+}
+
+/**
+ * Whether a promo code is in the form the app sends: 3 to 40 capital
+ * letters and numbers.
+ * @param {*} code fare.promoCode.
+ * @return {boolean}
+ */
+function promoCodeOk(code) {
+  return typeof code === "string" && /^[A-Z0-9]{3,40}$/.test(code);
 }
 
 /**
@@ -4531,6 +4575,26 @@ async function checkAppFare(rideId, ride) {
  * @return {Promise<boolean>} Go ahead.
  */
 async function checkNewRide(rideId, ride) {
+  // A check that breaks half way refuses the booking rather than leaving it
+  // as it is (audit 13 Dec 2026, C2): the passenger is told to book again.
+  try {
+    return await checkNewRideSteps(rideId, ride);
+  } catch (error) {
+    console.error("New booking check failed", rideId, error);
+    await refuseNewRide(rideId, ride, "check_failed",
+        "We couldn't take this booking just now. Please try again.")
+        .catch((e) => console.error("Refuse failed", rideId, e));
+    return false;
+  }
+}
+
+/**
+ * The checks themselves (checkNewRide).
+ * @param {string} rideId Ride id.
+ * @param {Object} ride Ride data.
+ * @return {Promise<boolean>} Go ahead.
+ */
+async function checkNewRideSteps(rideId, ride) {
   const rideRef = db.collection("rides").doc(rideId);
 
   if (ride.riderId) {
@@ -4601,14 +4665,21 @@ async function checkNewRide(rideId, ride) {
     }
   }
 
-  if (ride.pricing !== "checked" &&
-      !(await checkAppFare(rideId, ride))) {
-    return false;
+  let live = null;
+  if (ride.pricing !== "checked") {
+    const checked = await checkAppFare(rideId, ride);
+    if (!checked) return false;
+    live = checked.live;
   }
 
   const code = ride.fare && ride.fare.promoCode;
   if (code) {
-    const promoRef = db.collection("promoCodes").doc(String(code));
+    if (!promoCodeOk(code)) {
+      await refuseNewRide(rideId, ride, "promo_invalid",
+          "That promo code isn't valid. Please book again without it.");
+      return false;
+    }
+    const promoRef = db.collection("promoCodes").doc(code);
     const useRef = promoRef.collection("uses").doc(ride.riderId);
     let problem = null;
     await db.runTransaction(async (tx) => {
@@ -4630,6 +4701,7 @@ async function checkNewRide(rideId, ride) {
       if (fresh) {
         tx.update(promoRef, {used: FV.increment(1)});
       }
+      if (live) tx.update(rideRef, live);
     });
     if (problem) {
       await refuseNewRide(rideId, ride, "promo_invalid",

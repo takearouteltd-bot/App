@@ -80,6 +80,7 @@ module.exports = (deps) => {
     "number. Please call us.";
   const {HttpsError} = functions.https;
   const {Timestamp} = require("firebase-admin/firestore");
+  const {idOf} = require("./ids");
   const out = {};
   const SECRETS = TWILIO_SECRETS.concat(STRIPE_SECRETS || []);
 
@@ -580,9 +581,44 @@ module.exports = (deps) => {
    * @param {Object} ride Ride data (cancelled).
    * @return {Promise<void>}
    */
+  /**
+   * Whether a ride is a real web booking: made by the server from a fleet's
+   * booking page (webBook: a fleet job, booked via "web"). A passenger's own
+   * app booking can never be one, whatever fields it carries, so nothing
+   * here can release or capture an app trip's card hold (audit 13 Dec 2026,
+   * H1).
+   * @param {Object} ride Ride data.
+   * @return {boolean}
+   */
+  function isWebBooking(ride) {
+    return Boolean(ride) && ride.channel === "web" &&
+      ride.source === "phone" && typeof ride.fleetId === "string" &&
+      Boolean(ride.bookedBy) && ride.bookedBy.via === "web";
+  }
+
+  /**
+   * Whether a Stripe PaymentIntent was made for this web booking: the
+   * checkout that webBook opens tags it with the ride (webRideId).
+   * @param {string} intentId PaymentIntent id.
+   * @param {string} rideId Ride id.
+   * @return {Promise<boolean>}
+   */
+  async function webIntentIsFor(intentId, rideId) {
+    if (typeof intentId !== "string" || !intentId) return false;
+    try {
+      const pi = await stripe.paymentIntents.retrieve(intentId);
+      return Boolean(pi && pi.metadata && pi.metadata.webRideId === rideId);
+    } catch (error) {
+      console.error("Web booking payment lookup", rideId, error.message);
+      return false;
+    }
+  }
+
   async function releaseLateHold(rideId, ride) {
     const wp = ride.webPayment || {};
-    if (!wp.sessionId || wp.status !== "pending") return;
+    if (!isWebBooking(ride) || !wp.sessionId || wp.status !== "pending") {
+      return;
+    }
     await stripe.checkout.sessions.expire(wp.sessionId).catch(() => null);
     const cs = await stripe.checkout.sessions.retrieve(wp.sessionId,
         {expand: ["payment_intent"]});
@@ -609,6 +645,7 @@ module.exports = (deps) => {
   async function settlePayment(rideId) {
     const ref = db.collection("rides").doc(rideId);
     const ride = (await ref.get()).data();
+    if (ride && !isWebBooking(ride)) return ride.status;
     if (!ride || ride.status !== "payment_pending") {
       if (ride && ride.status === "cancelled") {
         await releaseLateHold(rideId, ride).catch((error) =>
@@ -658,10 +695,10 @@ module.exports = (deps) => {
   out.webConfirmPayment = functions.runWith({secrets: SECRETS}).https
       .onCall(async (data) => {
         const {session} = await sessionFor(data && data.token);
-        const rideId = text(data && data.rideId, 128);
+        const rideId = idOf(data && data.rideId, "booking");
         const snap = await db.collection("rides").doc(rideId).get();
         const ride = snap.exists ? snap.data() : null;
-        if (!ride || ride.channel !== "web" || !ride.customer ||
+        if (!ride || !isWebBooking(ride) || !ride.customer ||
             await contactsLib.customerPhone(rideId, ride) !== session.phone) {
           throw new HttpsError("not-found", "Booking not found.");
         }
@@ -1058,7 +1095,7 @@ module.exports = (deps) => {
       .onUpdate(async (change, context) => {
         const before = change.before.data();
         const after = change.after.data();
-        if (after.channel !== "web" || before.status === after.status) {
+        if (!isWebBooking(after) || before.status === after.status) {
           return null;
         }
         const rideId = context.params.rideId;
@@ -1084,7 +1121,8 @@ module.exports = (deps) => {
             wp.intentId) {
           await takePayment(rideId, after);
         } else if (["cancelled", "canceled"].includes(after.status)) {
-          if (wp.status === "authorised" && wp.intentId) {
+          if (wp.status === "authorised" && wp.intentId &&
+              await webIntentIsFor(wp.intentId, rideId)) {
             try {
               await stripe.paymentIntents.cancel(wp.intentId);
               await change.after.ref.update({"webPayment.status": "released"});
@@ -1119,6 +1157,23 @@ module.exports = (deps) => {
    */
   async function takePayment(rideId, ride) {
     const wp = ride.webPayment;
+    if (!(await webIntentIsFor(wp.intentId, rideId))) {
+      console.error("Web booking capture: not this booking's payment", rideId,
+          wp.intentId);
+      await db.collection("rides").doc(rideId).update({
+        "webPayment.status": "failed",
+        "webPayment.error": "payment_not_for_booking"});
+      await alerts.raise("web_capture_failed", rideId, {
+        title: "Online booking: payment is not this booking's",
+        detail: "The card payment on this booking was not made for it, so " +
+          "nothing was charged.",
+        amount: Number((ride.fare && ride.fare.total) || 0),
+        currency: String(ride.currency || "GBP").toUpperCase(),
+        rideId, driverId: ride.driverId || null, fleetId: ride.fleetId,
+        paymentIntentId: wp.intentId,
+      });
+      return;
+    }
     // A trip the driver ended early is charged the fare so far. The update
     // that sets it may not have run yet, so make sure of it here.
     let rideFare = ride.fare;

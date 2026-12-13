@@ -301,6 +301,18 @@ service cloud.firestore {
         ((next is int || next is float) && next >= 0 && next <= 200);
     }
 
+    /* The car's heading and speed, written by the driver's phone and shown
+       on the admin console's live map: numbers or nothing, never text that a
+       page could treat as markup (audit 13 Dec 2026, C3). */
+    function numberOrNothing(data, key) {
+      return !(key in data) || data[key] == null || data[key] is int ||
+        data[key] is float;
+    }
+    function driverMotionOk(data) {
+      return numberOrNothing(data, "heading") &&
+        numberOrNothing(data, "speedKph");
+    }
+
     match /drivers/{driverId} {
       /* Name, photo, car, plate and rating: passengers read the record of
          their driver by id. Nobody but admins and the driver's fleet can
@@ -316,7 +328,8 @@ service cloud.firestore {
       allow create: if isAdmin() || (
         signedIn() && request.auth.uid == driverId &&
         driverGrantsNothing(request.resource.data) &&
-        minJobFareOk()
+        minJobFareOk() &&
+        driverMotionOk(request.resource.data)
       );
       allow update: if isAdmin() || (
         signedIn() &&
@@ -325,6 +338,7 @@ service cloud.firestore {
           (
             driverKeepsGuardedFields() &&
             minJobFareOk() &&
+            driverMotionOk(request.resource.data) &&
             /* Only an approved driver can put themselves online, and not
                one an admin has blocked (except finishing a trip they were
                on when blocked, so the trip still closes; they get no jobs
@@ -880,6 +894,18 @@ service cloud.firestore {
            and so is ride credit taken off the charge (referrals.js). */
         !(request.resource.data.get("fare", {}).keys().hasAny(["cashExtra", "extendedExtra",
           "finalTotal", "agreedPrice", "creditApplied"])) &&
+        /* A web booking's payment and tracking are the server's
+           (functions/fleetWeb.js): an app booking that carried them could
+           release or capture another trip's card hold (audit 13 Dec 2026,
+           H1). How the driver collects the money (collectBy, account) is
+           the office's: a passenger who set it would tell the driver not
+           to take cash. And fields the server writes when a trip ends,
+           which would cut the fare or the driver's share if pre-set. */
+        !request.resource.data.keys().hasAny(["channel", "webPayment",
+          "trackToken", "customer", "bookedBy", "collectBy", "account",
+          "network", "cancellationFeePaid", "completedAwayFromDropoff",
+          "completeDistanceKm", "endedEarlyBy", "riderEmail"]) &&
+        !(request.resource.data.get("fare", {}).keys().hasAny(["fullTotal"])) &&
         /* A booking from the app, nothing else: a phone job or a fleet job
            here would skip the price check and ring a fleet. */
         bookingWhenOk(request.resource.data) &&
@@ -911,9 +937,16 @@ service cloud.firestore {
           )
         );
 
+        /* Only what the chat writes (screens/Chat/ChatScreen.jsx). Server
+           code must never treat a message as a ride; a message carrying
+           ride fields was the way in for audit 13 Dec 2026, C1. */
         allow create: if isAdmin() || (
           signedIn() &&
           request.auth.uid == request.resource.data.senderId &&
+          request.resource.data.keys().hasOnly(["senderId", "senderType",
+            "text", "timestamp", "read"]) &&
+          request.resource.data.get("text", "") is string &&
+          request.resource.data.get("text", "").size() <= 2000 &&
           (
             request.auth.uid == get(/databases/$(database)/documents/rides/$(rideId)).data.riderId ||
             request.auth.uid == get(/databases/$(database)/documents/rides/$(rideId)).data.driverId
@@ -962,6 +995,10 @@ service cloud.firestore {
               request.auth.uid == offerDriverId &&
               request.resource.data.driverId == offerDriverId &&
               request.resource.data.status == "pending" &&
+              /* Only what the app's counter-offer writes (utils/bidding.js). */
+              request.resource.data.keys().hasOnly(["driverId", "price",
+                "driverName", "rating", "ratingCount", "vehicle", "photoUrl",
+                "status", "createdAt", "sentAtMs", "expiresAtMs"]) &&
               counterAllowed(rideId)
             ) || (
               resource != null &&
@@ -1096,7 +1133,11 @@ service cloud.firestore {
 
     match /driverLocations/{driverId} {
       allow read: if signedIn();
-      allow write: if isAdmin() || (signedIn() && request.auth.uid == driverId);
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == driverId);
+      allow create, update: if isAdmin() || (
+        signedIn() && request.auth.uid == driverId &&
+        driverMotionOk(request.resource.data)
+      );
     }
 
     /* ================= WORKING CITIES (NEW) ================= */
