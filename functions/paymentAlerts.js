@@ -13,6 +13,8 @@
    function that runs twice does not raise it twice.
 ====================================== */
 
+const {adminAllowed} = require("./twoStep");
+
 module.exports = ({functions, db}) => {
   const {FieldValue} = require("firebase-admin/firestore");
   const {HttpsError} = functions.https;
@@ -41,8 +43,7 @@ module.exports = ({functions, db}) => {
    */
   async function assertAdmin(context) {
     if (!context.auth) throw new HttpsError("unauthenticated", "Sign in.");
-    const snap = await db.collection("admins").doc(context.auth.uid).get();
-    if (!snap.exists || snap.data().isActive !== true) {
+    if (!(await adminAllowed(db, context, HttpsError))) {
       throw new HttpsError("permission-denied", "Admins only.");
     }
     return context.auth.uid;

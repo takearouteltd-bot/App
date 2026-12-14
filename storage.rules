@@ -9,7 +9,9 @@ service firebase.storage {
     function isAdmin() {
       return signedIn() &&
         firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid)) &&
-        firestore.get(/databases/(default)/documents/admins/$(request.auth.uid)).data.isActive == true;
+        firestore.get(/databases/(default)/documents/admins/$(request.auth.uid)).data.isActive == true &&
+        (firestore.get(/databases/(default)/documents/admins/$(request.auth.uid)).data.get("requireTwoStep", false) != true ||
+          request.auth.token.firebase.get("sign_in_second_factor", null) != null);
     }
 
     /* Photos and PDFs only, the types the app uploads (helpers/uploadPicker.js).

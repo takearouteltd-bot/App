@@ -22,6 +22,7 @@ const ROLES = ["admin", "super_admin"];
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 const {TAKEN} = require("./staffLogins");
+const {adminAllowed} = require("./twoStep");
 
 module.exports = ({functions, admin, db}) => {
   const {HttpsError} = functions.https;
@@ -37,13 +38,12 @@ module.exports = ({functions, admin, db}) => {
    */
   async function assertSuperAdmin(context) {
     if (!context.auth) throw new HttpsError("unauthenticated", "Sign in.");
-    const snap = await admins.doc(context.auth.uid).get();
-    const me = snap.exists ? snap.data() : {};
-    if (me.isActive !== true || me.role !== "super_admin") {
+    const me = await adminAllowed(db, context, HttpsError) || {};
+    if (me.role !== "super_admin") {
       throw new HttpsError("permission-denied",
           "Only a super admin can add or remove admins.");
     }
-    return Object.assign({uid: context.auth.uid}, me);
+    return me;
   }
 
   const addAdmin = functions.https.onCall(async (data, context) => {
@@ -89,12 +89,16 @@ module.exports = ({functions, admin, db}) => {
       throw new HttpsError("already-exists", TAKEN);
     }
     const was = existing.exists ? existing.data() : null;
+    // New admins follow the "Require two-step sign-in" switch (twoStep.js).
+    const security = await db.collection("config").doc("security").get();
+    const requireTwoStep = security.exists &&
+      security.data().adminTwoStep === true;
     if (was && was.isActive === true && was.role === "super_admin" &&
         role !== "super_admin") {
       await assertAnotherSuperAdmin(user.uid);
     }
     await admins.doc(user.uid).set(Object.assign({
-      email, displayName: name, role, isActive: true,
+      email, displayName: name, role, isActive: true, requireTwoStep,
       updatedAt: FieldValue.serverTimestamp(), updatedBy: me.email || me.uid,
       removedAt: FieldValue.delete(), removedBy: FieldValue.delete(),
     }, was ? {} : {
