@@ -6442,6 +6442,8 @@ Object.assign(exports, require("./adminUsers")({functions, admin, db})
 // A phone customer's number, kept off the ride (customerContact.js).
 const customerContacts = require("./customerContact")({functions, db});
 Object.assign(exports, customerContacts.functions);
+// The passenger's view of their driver, on the ride (driverCard.js).
+Object.assign(exports, require("./driverCard")({functions, db}).functions);
 // The server checks a driver tapping Arrived was really at the pickup.
 Object.assign(exports, require("./arrivalCheck")({
   functions, db, loadAppConfig, distanceKm,

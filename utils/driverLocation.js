@@ -30,7 +30,8 @@ import { AppState } from 'react-native';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { getAuth } from 'firebase/auth';
-import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
+import { deleteDoc, doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
+import { nearbyCarId } from './sha256';
 import { db } from '../config/firebase';
 import { checkArrival } from './arrivalAlert';
 
@@ -106,6 +107,8 @@ let lastSave = null;
 // The same for the public position (driverLocations), in the publisher below.
 let publicSavingSince = 0;
 let lastPublic = null;
+// The old public position (driverLocations/{uid}) is removed once a session.
+let oldRecordRemovedFor = null;
 
 function metresApart(a, b) {
   const R = 6371000;
@@ -425,15 +428,24 @@ export function useDriverLocationPublisher(driverId, enabled = true) {
 
   /* Passengers see nearby cars on their home map. They must never read the
      driver record itself (name, phone, documents), so an online driver also
-     publishes a bare position to driverLocations/{uid}: coordinates, heading
-     and whether they are free. It is taken down whenever they go offline or
-     start a trip, whatever caused it. */
+     publishes a bare position: coordinates, heading and whether they are
+     free. It is taken down whenever they go offline or start a trip,
+     whatever caused it.
+
+     Since 1.0.52 it goes to nearbyCars/{id}, where the id is a hash of the
+     driver's account id and the position is rounded to about 100 m, so a
+     list of cars says nothing about who is where (audit 13 Dec 2026, M13).
+     The old driverLocations/{uid} record is removed. */
   const [publishedFree, setPublishedFree] = useState(null);
   const { isFree, vehicleType } = presence;
   const coords = position.coords;
   useEffect(() => {
     if (!driverId || !enabled || writesStoppedFor === driverId) return;
-    const ref = doc(db, 'driverLocations', driverId);
+    const ref = doc(db, 'nearbyCars', nearbyCarId(driverId));
+    if (oldRecordRemovedFor !== driverId) {
+      oldRecordRemovedFor = driverId;
+      deleteDoc(doc(db, 'driverLocations', driverId)).catch(() => {});
+    }
 
     if (isFree && coords && Number.isFinite(coords.latitude)) {
       // Same pace as the private save: one in flight, every 20 s or after
@@ -456,8 +468,8 @@ export function useDriverLocationPublisher(driverId, enabled = true) {
       setDoc(
         ref,
         {
-          latitude: coords.latitude,
-          longitude: coords.longitude,
+          latitude: Math.round(coords.latitude * 1000) / 1000,
+          longitude: Math.round(coords.longitude * 1000) / 1000,
           heading:
             typeof coords.heading === 'number' && coords.heading >= 0
               ? Math.round(coords.heading)

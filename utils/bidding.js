@@ -142,9 +142,18 @@ export async function acceptCounterOffer(rideId, offer) {
   // Read outside the transaction: the driver's phone rewrites this record
   // with its position every few seconds, and a transaction that reads it
   // fails whenever it changes before the commit.
-  const driverSnap = await getDoc(doc(db, 'drivers', offer.driverId));
-  const driver = driverSnap.exists() ? driverSnap.data() : {};
-  if (driver.status !== 'online' || driver.isOnRide === true) {
+  // Since 1.0.52 the rules may not let a passenger read a driver who is not
+  // on their trip (audit 13 Dec 2026, M13). The rules check the driver is
+  // still online and free when the ride is taken (offerMatchesWrite), so this
+  // early check is only for a clearer message.
+  let driver = null;
+  try {
+    const driverSnap = await getDoc(doc(db, 'drivers', offer.driverId));
+    driver = driverSnap.exists() ? driverSnap.data() : null;
+  } catch {
+    driver = null;
+  }
+  if (driver && (driver.status !== 'online' || driver.isOnRide === true)) {
     throw new Error('That driver has just taken another job. Pick another offer.');
   }
   await runTransaction(db, async (tx) => {

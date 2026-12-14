@@ -405,10 +405,24 @@ service cloud.firestore {
     }
 
     match /drivers/{driverId} {
-      /* Name, photo, car, plate and rating: passengers read the record of
-         their driver by id. Nobody but admins and the driver's fleet can
-         list drivers. Private details are not on this record at all. */
-      allow get: if signedIn();
+      /* The record holds where the driver is at every moment. From app
+         1.0.52 a passenger reads it only while this driver is on their trip
+         (for the car on the map; afterwards the ride's driverCard), and
+         other drivers not at all (audit 13 Dec 2026, M13). Older apps read
+         any driver by id until config/app privacy.oldDriverRecords is set
+         to 0. Nobody but admins and the driver's fleet can list drivers.
+         Private details are not on this record at all. */
+      allow get: if signedIn() && (
+        request.auth.uid == driverId || isAdmin() ||
+        oldDriverRecordsOn() ||
+        driversRideIsMine(resource.data.get("currentRideId", null)) ||
+        driversRideIsMine(resource.data.get("nextRideId", null)) ||
+        (resource.data.get("fleetId", null) is string &&
+          fleetStaffOf(resource.data.fleetId)) ||
+        (resource.data.get("removedFromFleetId", null) is string &&
+          fleetStaffOf(resource.data.removedFromFleetId)) ||
+        (resource.data.get("fleetRequest", null) is map &&
+          fleetStaffOf(resource.data.fleetRequest.fleetId)));
       allow list: if isAdmin() ||
         (resource.data.get("fleetId", null) is string &&
           fleetStaffOf(resource.data.fleetId)) ||
@@ -1036,7 +1050,7 @@ service cloud.firestore {
         !request.resource.data.keys().hasAny(["channel", "webPayment",
           "trackToken", "customer", "bookedBy", "collectBy", "account",
           "network", "cancellationFeePaid", "completedAwayFromDropoff",
-          "completeDistanceKm", "endedEarlyBy", "riderEmail"]) &&
+          "completeDistanceKm", "endedEarlyBy", "riderEmail", "driverCard"]) &&
         !(request.resource.data.get("fare", {}).keys().hasAny(["fullTotal"])) &&
         /* A booking from the app, nothing else: a phone job or a fleet job
            here would skip the price check and ring a fleet. */
@@ -1282,6 +1296,20 @@ service cloud.firestore {
        is where (audit 13 Dec 2026, M13). Readable by all signed-in users
        only while config/app privacy.oldNearbyCars is not 0; set it to 0
        once every live app uses nearbyCars below. */
+    function oldDriverRecordsOn() {
+      let path = /databases/$(database)/documents/config/app;
+      return !exists(path) ||
+        !(get(path).data.get("privacy", null) is map) ||
+        get(path).data.privacy.get("oldDriverRecords", 1) != 0;
+    }
+
+    function driversRideIsMine(rideId) {
+      return rideId is string && rideId.size() > 0 && rideId.size() < 200 &&
+        exists(/databases/$(database)/documents/rides/$(rideId)) &&
+        get(/databases/$(database)/documents/rides/$(rideId)).data
+          .get("riderId", null) == request.auth.uid;
+    }
+
     function oldNearbyCarsOn() {
       let path = /databases/$(database)/documents/config/app;
       return !exists(path) ||

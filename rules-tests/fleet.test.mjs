@@ -997,3 +997,25 @@ test('M13: nearbyCars: a driver writes only their own hashed id, no driver id in
   await assertFails(getDocs(collection(env.unauthenticatedContext().firestore(), 'nearbyCars')));
   await assertSucceeds(deleteDoc(doc(as('d1'), `nearbyCars/${carIdOf('d1')}`)));
 });
+test('M13: once old apps are off, a passenger reads a driver only while that driver is on their trip', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'rides/mine'), { riderId: 'pass1', driverId: 'd1', status: 'accepted' });
+    await setDoc(doc(db, 'drivers/d1'), driver('f1', { currentRideId: 'mine' }));
+    await setDoc(doc(db, 'drivers/d2'), driver('f1', { currentRideId: null }));
+  });
+  // Old apps: open until the switch.
+  await assertSucceeds(getDoc(doc(as('pass2'), 'drivers/d2')));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'config/app'), { privacy: { oldDriverRecords: 0 } }, { merge: true });
+  });
+  await assertSucceeds(getDoc(doc(as('pass1'), 'drivers/d1')));
+  await assertFails(getDoc(doc(as('pass2'), 'drivers/d1')));
+  await assertFails(getDoc(doc(as('pass1'), 'drivers/d2')));
+  await assertFails(getDoc(doc(as('dx'), 'drivers/d1')));
+  await assertSucceeds(getDoc(doc(as('d1'), 'drivers/d1')));
+  await assertSucceeds(getDoc(doc(as('own1'), 'drivers/d1')));
+  await assertSucceeds(getDoc(doc(as('adm'), 'drivers/d2')));
+});
+test('M13: a passenger cannot pre-set the driver card on a booking', () =>
+  assertFails(setDoc(doc(as('r1'), 'rides/card1'), { riderId: 'r1', status: 'searching', driverCard: { name: 'Fake' } })));

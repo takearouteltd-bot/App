@@ -99,6 +99,14 @@
 const {feeBlocked} = require("./platformFee");
 const {staffLogin} = require("./staffLogins");
 const limits = require("./limits");
+/**
+ * The id of a driver's car on the passengers' map (utils/sha256.js in the
+ * app, firestore.rules nearbyCars).
+ * @param {string} uid Driver.
+ * @return {string} Upper-case hex.
+ */
+const nearbyCarId = (uid) => require("crypto").createHash("sha256")
+    .update(`nearby:${uid}`).digest("hex").toUpperCase();
 // Caller lookups one staff login may make in a day (audit 13 Dec 2026, M3).
 const LOOKUPS_PER_DAY = 500;
 const EMAILS_PER_FLEET_DAY = 100;
@@ -2200,6 +2208,8 @@ module.exports = (deps) => {
         await snap.ref.delete();
         await db.collection("driverLocations").doc(context.params.id)
             .delete().catch(() => null);
+        await db.collection("nearbyCars").doc(nearbyCarId(context.params.id))
+            .delete().catch(() => null);
         console.log("Removed stray driver record", context.params.id);
         return null;
       });
@@ -2409,6 +2419,7 @@ module.exports = (deps) => {
       db.collection("users").doc(uid),
       db.collection("pushTokens").doc(uid),
       db.collection("driverLocations").doc(uid),
+      db.collection("nearbyCars").doc(nearbyCarId(uid)),
       privacy.privateRef(uid), privacy.filesRef(uid),
       db.collection("riderPublic").doc(uid)]) {
       await db.recursiveDelete(ref);

@@ -182,13 +182,13 @@ export default function HomeScreen() {
     }, [])
   );
 
-  /* Free drivers nearby, from their public positions (driverLocations), never
-     from the driver records themselves. */
+  /* Free drivers nearby, from their anonymous public positions (nearbyCars,
+     no driver id, rounded to about 100 m), never from the driver records. */
   useFocusEffect(
     useCallback(() => {
       if (!auth.currentUser) return undefined;
       return onSnapshot(
-        query(collection(db, 'driverLocations'), where('online', '==', true)),
+        query(collection(db, 'nearbyCars'), where('online', '==', true)),
         (snapshot) =>
           setNearbyCars(
             snapshot.docs.map((d) => {

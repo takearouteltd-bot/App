@@ -84,7 +84,9 @@ export function notificationData(notification) {
 
 async function setUpCategories() {
   await Notifications.setNotificationCategoryAsync(CATEGORY.follow_on_offer, [
-    { identifier: ACCEPT, buttonTitle: 'Accept', options: { opensAppToForeground: false } },
+    // Accepting takes a job, so a locked phone asks to be unlocked first
+    // (audit 13 Dec 2026). Saying no needs no unlock.
+    { identifier: ACCEPT, buttonTitle: 'Accept', options: { opensAppToForeground: false, isAuthenticationRequired: true } },
     { identifier: DECLINE, buttonTitle: 'No thanks', options: { opensAppToForeground: false, isDestructive: true } },
   ]);
   await Notifications.setNotificationCategoryAsync(CATEGORY.job_offer, [

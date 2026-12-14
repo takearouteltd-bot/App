@@ -168,6 +168,9 @@ await priced(j5);
 assert.equal((await ride(j5)).bidJob, undefined, 'first offer is a normal job');
 await updateDoc(doc(D3.db, 'rides', j5), claim(d3));
 await until(async () => (await ride(j5)).status === 'accepted', 'taken');
+// Audit 13 Dec 2026, M13: the server puts the passenger's view of the driver on the ride.
+const card = (await until(async () => { const x = await ride(j5); return x.driverCard?.driverId === d3 ? x : null; }, 'driver card')).driverCard;
+assert.equal(typeof card.name, 'string'); assert.equal(card.location, undefined); assert.equal(card.phone, undefined);
 await updateDoc(doc(D3.db, 'rides', j5), { status: 'searching', driverId: null, acceptedAt: null, declinedBy: arrayUnion(d3), lastDriverCancelAt: serverTimestamp() });
 r = await until(async () => { const x = await ride(j5); return x.bidJob ? x : null; }, 'given-back bid job');
 assert.equal(r.bidJob.reason, 'given_back'); assert.ok(r.declinedBy.includes(d3));
