@@ -99,6 +99,7 @@
 const {feeBlocked} = require("./platformFee");
 const {staffLogin} = require("./staffLogins");
 const limits = require("./limits");
+const {adminAllowed} = require("./twoStep");
 /**
  * The id of a driver's car on the passengers' map (utils/sha256.js in the
  * app, firestore.rules nearbyCars).
@@ -217,8 +218,7 @@ module.exports = (deps) => {
    */
   async function assertAdmin(context) {
     if (!context.auth) throw new HttpsError("unauthenticated", "Sign in.");
-    const snap = await db.collection("admins").doc(context.auth.uid).get();
-    if (!snap.exists || snap.data().isActive !== true) {
+    if (!(await adminAllowed(db, context, HttpsError))) {
       throw new HttpsError("permission-denied", "Admins only.");
     }
   }
@@ -4131,12 +4131,11 @@ module.exports = (deps) => {
     if (!snap || !snap.exists) {
       throw new HttpsError("not-found", "No such driver.");
     }
-    const adminSnap = await db.collection("admins").doc(context.auth.uid)
-        .get();
+    const asAdmin = await adminAllowed(db, context, HttpsError);
     const driver = await privacy.withPrivate(driverId, snap.data());
-    if (adminSnap.exists && adminSnap.data().isActive === true) {
-      return {isAdmin: true, by: adminSnap.data().name ||
-        adminSnap.data().email || "TakeARoute", driver};
+    if (asAdmin) {
+      return {isAdmin: true, by: asAdmin.name || asAdmin.email ||
+        "TakeARoute", driver};
     }
     const me = await assertFleetManager(context, false);
     if (snap.data().fleetId !== me.fleetId) {

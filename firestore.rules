@@ -14,7 +14,15 @@ service cloud.firestore {
     function isAdmin() {
       return signedIn() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-        adminDoc().data.isActive == true;
+        adminDoc().data.isActive == true &&
+        adminTwoStepOk(adminDoc().data);
+    }
+
+    /* An admin who must use two-step sign-in (functions/twoStep.js) counts
+       only when this sign-in included the code from their app. */
+    function adminTwoStepOk(record) {
+      return record.get("requireTwoStep", false) != true ||
+        request.auth.token.firebase.get("sign_in_second_factor", null) != null;
     }
 
     function isSuperAdmin() {
@@ -39,7 +47,8 @@ service cloud.firestore {
 
     match /config/{docId} {
       allow read: if signedIn();
-      allow write: if isAdmin();
+      // config/security (the two-step switch) only through setAdminTwoStep.
+      allow write: if isAdmin() && docId != "security";
     }
 
     /* ================= ADMIN MESSAGES ================= */

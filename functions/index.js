@@ -60,6 +60,8 @@ const stripe = new Proxy({}, {
   get: (target, prop) => getStripe()[prop],
 });
 
+// Admins' two-step sign-in (twoStep.js).
+const {adminAllowed, twoStepFunctions} = require("./twoStep");
 // Money problems an admin has to see (paymentAlerts.js).
 const paymentAlerts = require("./paymentAlerts")({functions, db});
 
@@ -2390,8 +2392,10 @@ async function assertAdmin(context) {
   if (!uid) {
     throw new functions.https.HttpsError("unauthenticated", "Login required");
   }
-  const adminDoc = await db.collection("admins").doc(uid).get();
-  if (!adminDoc.exists || adminDoc.data().isActive !== true) {
+  // Also refuses an admin who must sign in with a code and didn't
+  // (twoStep.js).
+  const me = await adminAllowed(db, context, functions.https.HttpsError);
+  if (!me) {
     throw new functions.https.HttpsError("permission-denied", "Admin only");
   }
   return uid;
@@ -6437,6 +6441,7 @@ const membershipSwitch = require("./membershipSwitch")({
 });
 Object.assign(exports, membershipSwitch.functions);
 // Super admins add and remove admins from the dashboard.
+Object.assign(exports, twoStepFunctions({functions, admin, db}).functions);
 Object.assign(exports, require("./adminUsers")({functions, admin, db})
     .functions);
 // A phone customer's number, kept off the ride (customerContact.js).
