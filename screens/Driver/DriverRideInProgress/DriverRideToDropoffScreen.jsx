@@ -399,7 +399,7 @@ export default function DriverRideToDropoffScreen() {
     if (completing) return;
     Alert.alert(
       'Cancel this trip?',
-      'Use this only if the journey cannot be finished. The passenger will not be charged, and you will not be paid for it.',
+      'Use this only if the journey cannot be finished. The trip ends here: the passenger pays the fare so far, and it counts as a trip you drove.',
       [
         { text: 'Keep driving', style: 'cancel' },
         {

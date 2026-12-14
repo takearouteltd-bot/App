@@ -23,6 +23,7 @@ import ShareTripButton from '../../components/ShareTripButton';
 import DriverPhotoPlate from '../../components/DriverPhotoPlate';
 import PayByCardInstead from '../../components/PayByCardInstead';
 import { confirmMaskedCall } from '../../utils/calling';
+import { watchDriver } from '../../utils/rideDriver';
 import { currencySymbol, getAppConfig, money } from '../../utils/appConfig';
 import {
   canChangeDestination,
@@ -151,9 +152,7 @@ export default function RideInProgressScreen() {
   useEffect(() => {
     if (!ride?.driverId) return undefined;
 
-    return onSnapshot(doc(db, 'drivers', ride.driverId), (snap) => {
-      if (!snap.exists()) return;
-      const driver = snap.data();
+    return watchDriver(ride.driverId, (driver) => {
       setDriverData(driver);
       if (isCoord(driver.location)) {
         setDriverLocation({

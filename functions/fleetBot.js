@@ -36,6 +36,37 @@
    ====================================== */
 
 const crypto = require("crypto");
+const limits = require("./limits");
+// Bot calls a day from one number to one fleet, and to one fleet in all
+// (audit 13 Dec 2026, M6): each turn costs an AI call.
+const BOT_CALLS_PER_NUMBER_DAY = 8;
+const BOT_CALLS_PER_FLEET_DAY = 400;
+const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six",
+  "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen",
+  "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+  "twenty"];
+
+/**
+ * Whether what the caller said proves they know a saved address: its
+ * house number or its postcode. Caller ID can be faked, so a saved address
+ * is not used (or read out) on the number alone (audit 13 Dec 2026, M6).
+ * @param {string} speech What the caller said.
+ * @param {string} address The saved address.
+ * @return {boolean}
+ */
+function provesAddress(speech, address) {
+  const said = String(speech || "").toLowerCase();
+  const flat = said.replace(/[^a-z0-9]/g, "");
+  const addr = String(address || "");
+  const pc = addr.toUpperCase()
+      .match(/\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\b/);
+  if (pc && flat.includes((pc[1] + pc[2]).toLowerCase())) return true;
+  const house = addr.split(",")[0].match(/\b(\d+)[a-z]?\b/i);
+  if (!house) return false;
+  const n = Number(house[1]);
+  if (new RegExp(`(^|[^0-9])${n}([^0-9]|$)`).test(said)) return true;
+  return n <= 20 && new RegExp(`\\b${NUMBER_WORDS[n]}\\b`).test(said);
+}
 const BOT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const AI_BASE = process.env.CF_AI_BASE || "https://api.cloudflare.com";
 // Twilio waits 15 seconds for each answer; leave room for the map lookups.
@@ -313,6 +344,14 @@ module.exports = (deps) => {
    * @return {Promise<string>} TwiML.
    */
   async function start(c) {
+    if (await limits.overLimit(db, `bot_${c.fleetId}_` +
+        limits.hashOf(c.from), BOT_CALLS_PER_NUMBER_DAY) ||
+        await limits.overLimit(db, `bot_${c.fleetId}`,
+            BOT_CALLS_PER_FLEET_DAY)) {
+      return say("Sorry, our booking assistant can't take this call. " +
+        `Please try again later. Thank you for calling ${c.fleet.name}.`) +
+        "<Hangup/>";
+    }
     const card = await customerCard(c.fleetId, c.from);
     const hello = card.name ? `Hello ${firstName(card.name)}. ` : "";
     const line = (c.reason === "busy" ?
@@ -369,6 +408,24 @@ module.exports = (deps) => {
       return yes ? linkAndGoodbye(c) : toOperator(c, true);
     }
 
+    // Asked for the house number or postcode of a saved address.
+    if (bot.checkSaved && speech) {
+      const want = bot.checkSaved;
+      bot.checkSaved = null;
+      const place = bot.card.addresses[want.idx - 1];
+      if (place && provesAddress(speech, place.address)) {
+        bot.savedOk = true;
+        bot.slots[want.leg] = {latitude: place.latitude,
+          longitude: place.longitude, address: place.address};
+      } else {
+        const line = "Sorry, that doesn't match the address we have. " +
+          "Please tell me the full address.";
+        bot.transcript.push({who: "bot", text: line});
+        await ref.update({bot});
+        return ask(fleetId, line);
+      }
+    }
+
     let r;
     if (digit === "0") {
       r = {intent: "operator"};
@@ -406,6 +463,17 @@ module.exports = (deps) => {
       let place = null;
       if (Number.isInteger(idx) && bot.card.addresses[idx - 1]) {
         place = bot.card.addresses[idx - 1];
+        const callerSaid = bot.transcript.filter((t) => t.who === "caller")
+            .map((t) => t.text).join(" ");
+        if (!bot.savedOk && !provesAddress(callerSaid, place.address)) {
+          bot.checkSaved = {leg, idx};
+          const line = "To keep your details safe, what's the house " +
+            "number or the postcode there?";
+          bot.transcript.push({who: "bot", text: line});
+          await ref.update({bot});
+          return ask(fleetId, line);
+        }
+        bot.savedOk = true;
       } else if (query) {
         const near = (s.pickup || bot.card.addresses[0] || null);
         place = await booking.placeFromText(query, near).catch(() => null);
@@ -520,8 +588,12 @@ module.exports = (deps) => {
     const {bot, fleet} = c;
     const s = bot.slots;
     const now = london(Date.now());
-    const saved = bot.card.addresses.map((a, i) =>
-      `${i + 1}. ${a.label ? a.label + ": " : ""}${a.address}`).join("\n");
+    // Until the caller has given a house number or postcode, the AI sees
+    // only the labels, so it cannot read an address out to whoever is
+    // calling from (or faking) this number.
+    const saved = bot.card.addresses.map((a, i) => `${i + 1}. ` +
+      (bot.savedOk ? `${a.label ? a.label + ": " : ""}${a.address}` :
+        `${a.label || "saved address"} (street not shown)`)).join("\n");
     const state = [
       `Taxi firm: ${fleet.name}`,
       `Now in the UK: ${now.weekday} ${now.day} ${MONTHS[now.month - 1]} ` +

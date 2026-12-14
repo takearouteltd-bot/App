@@ -366,9 +366,12 @@ await adminSet('rides/riderlive', { riderId: ru.user.uid, status: 'searching', p
 await adminSet(`riders/${ru.user.uid}`, { currentRideId: 'riderlive' }, true);
 const look = await O.call('fleetLookupCaller', { phone: '07700 900456' });
 assert.equal(look.appUser, true); assert.equal(look.name, 'Priya Patel'); assert.equal(look.activeRide.status, 'searching');
-let card = (await getDoc(doc(O.db, 'fleets', created.fleetId, 'customers', '+447700900456'))).data();
-assert.equal(card.appUser, true); assert.equal(card.riderId, ru.user.uid); assert.equal(card.name, 'Priya Patel');
+// Audit 13 Dec 2026, M3: another office's app trip shows no places or driver, and a lookup makes no contact card.
+assert.equal(look.activeRide.hidden, true); assert.equal(look.activeRide.pickup, ''); assert.equal(look.activeRide.driver, null);
+assert.equal((await getDoc(doc(O.db, 'fleets', created.fleetId, 'customers', '+447700900456'))).exists(), false);
 const bApp = await O.call('createFleetBooking', { customer: { phone: '07700900456', name: '' }, pickup: T5, dropoff: PAD });
+let card = (await getDoc(doc(O.db, 'fleets', created.fleetId, 'customers', '+447700900456'))).data();
+assert.equal(card.appUser, true); assert.equal(card.riderId, ru.user.uid);
 const rApp = (await getDoc(doc(O.db, 'rides', bApp.rideId))).data();
 assert.equal(rApp.customer.riderId, ru.user.uid); assert.equal(rApp.customer.name, 'Priya Patel'); assert.equal(rApp.riderId, null, 'booking stays the fleet\'s');
 assert.equal((await O.call('fleetLookupCaller', { phone: '07700 900321' })).appUser, false);

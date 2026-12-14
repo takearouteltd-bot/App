@@ -176,6 +176,26 @@ test('female-only job needs a verified female driver', async () => {
   await assertFails(updateDoc(doc(as('dind'), 'rides/fem'), claim('dind')));
   await assertSucceeds(updateDoc(doc(as('dfem'), 'rides/fem'), claim('dfem')));
 });
+test('audit 13 Dec 2026, M7: taking a job checks online, free, membership, documents and cash blocks', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    for (const id of ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7']) await setDoc(doc(db, `rides/${id}`), searching());
+    await setDoc(doc(db, 'rides/mcash'), searching({ paymentMethod: 'cash' }));
+    await setDoc(doc(db, 'drivers/moff'), driver(null, { status: 'offline' }));
+    await setDoc(doc(db, 'drivers/mbusy'), driver(null, { isOnRide: true }));
+    await setDoc(doc(db, 'drivers/msub'), driver(null, { subscription: { status: 'suspended' } }));
+    await setDoc(doc(db, 'drivers/mdoc'), driver(null, { documentExpiry: { insurance: '2020-01-01', mot: '2099-01-01' } }));
+    await setDoc(doc(db, 'drivers/mdebt'), driver(null, { feeDebt: { blocked: true } }));
+    await setDoc(doc(db, 'drivers/mok'), driver(null, { documentExpiry: { insurance: '2099-01-01' }, subscription: { status: 'active' } }));
+  });
+  await assertFails(updateDoc(doc(as('moff'), 'rides/m1'), claim('moff')));
+  await assertFails(updateDoc(doc(as('mbusy'), 'rides/m2'), claim('mbusy')));
+  await assertFails(updateDoc(doc(as('msub'), 'rides/m3'), claim('msub')));
+  await assertFails(updateDoc(doc(as('mdoc'), 'rides/m4'), claim('mdoc')));
+  await assertFails(updateDoc(doc(as('mdebt'), 'rides/mcash'), claim('mdebt')));
+  await assertSucceeds(updateDoc(doc(as('mdebt'), 'rides/m5'), claim('mdebt')));
+  await assertSucceeds(updateDoc(doc(as('mok'), 'rides/m6'), claim('mok')));
+});
 test('driver the passenger blocked cannot take their job', async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'rides/blk'), searching({ blockedDriverIds: ['dind'] }));
@@ -438,7 +458,10 @@ test('privacy: private fields cannot be written onto the public driver record', 
 });
 test('privacy: a driver files private details while applying, then only their emergency contact', async () => {
   await assertSucceeds(setDoc(doc(as('draft'), 'driverPrivate/draft'), { nin: 'AB123456C', dob: '01/01/1990' }, { merge: true }));
-  await assertSucceeds(setDoc(doc(as('draft'), 'driverFiles/draft'), { motUrl: 'https://x/m', rightToWorkShareCode: 'W9' }, { merge: true }));
+  await assertSucceeds(setDoc(doc(as('draft'), 'driverFiles/draft'), { motUrl: 'https://firebasestorage.googleapis.com/v0/b/takearoute-719df.firebasestorage.app/o/drivers%2Fdraft%2Fmot.jpg?alt=media&token=t', rightToWorkShareCode: 'W9' }, { merge: true }));
+  // Audit 13 Dec 2026, M11: a link anywhere else, or to another driver's files, is refused.
+  await assertFails(setDoc(doc(as('draft'), 'driverFiles/draft'), { insuranceUrl: 'https://x/m' }, { merge: true }));
+  await assertFails(setDoc(doc(as('draft'), 'driverFiles/draft'), { insuranceUrl: 'https://firebasestorage.googleapis.com/v0/b/takearoute-719df.firebasestorage.app/o/drivers%2Fpriv%2Fmot.jpg' }, { merge: true }));
   await assertSucceeds(setDoc(doc(as('newbie'), 'driverPrivate/newbie'), { nin: 'AB123456C' }));
   await assertFails(setDoc(doc(as('draft'), 'driverPrivate/draft'), { payoutAccountId: 'acct_evil' }, { merge: true }));
   await assertFails(updateDoc(doc(as('priv'), 'driverPrivate/priv'), { accountDetails: { sortCode: '999999', accountNumber: '99999999' } }));
@@ -603,7 +626,7 @@ test('booked jobs and follow-on offers: only their driver (and the fleet) read t
 test('app errors: anyone writes one of the right shape, as themselves; only admins read', async () => {
   const e = (extra = {}) => ({ message: 'TypeError: x', stack: 'at y', componentStack: '', screen: 'FareEstimation', kind: 'render', fatal: false, version: '1.0.32', build: 29, platform: 'android', uid: 'pass1', at: serverTimestamp(), ...extra });
   await assertSucceeds(addDoc(collection(as('pass1'), 'appErrors'), e()));
-  await assertSucceeds(addDoc(collection(env.unauthenticatedContext().firestore(), 'appErrors'), e({ uid: null })));
+  await assertFails(addDoc(collection(env.unauthenticatedContext().firestore(), 'appErrors'), e({ uid: null })));
   await assertFails(addDoc(collection(as('pass1'), 'appErrors'), e({ uid: 'someone' })));
   await assertFails(addDoc(collection(as('pass1'), 'appErrors'), e({ extra: 1 })));
   await assertFails(addDoc(collection(as('pass1'), 'appErrors'), e({ message: 'x'.repeat(501) })));
@@ -947,3 +970,52 @@ test('book for later: no no-show before the booked time; after it, and other can
   await assertSucceeds(updateDoc(doc(as('cfree'), 'rides/blDue'), noShow));
   await assertSucceeds(updateDoc(doc(as('cfree'), 'rides/blRaw'), noShow));
 });
+
+/* Audit 13 Dec 2026, M13: driver positions. */
+import { createHash } from 'node:crypto';
+const carIdOf = (uid) => createHash('sha256').update(`nearby:${uid}`).digest('hex').toUpperCase();
+test('M13: old driverLocations list is open only while privacy.oldNearbyCars is on', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'driverLocations/d1'), { latitude: 52.3, longitude: -1.9, online: true });
+  });
+  await assertSucceeds(getDocs(query(collection(as('pass1'), 'driverLocations'), where('online', '==', true))));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'config/app'), { privacy: { oldNearbyCars: 0 } }, { merge: true });
+  });
+  await assertFails(getDocs(query(collection(as('pass1'), 'driverLocations'), where('online', '==', true))));
+  await assertFails(getDoc(doc(as('pass1'), 'driverLocations/d1')));
+  await assertSucceeds(getDoc(doc(as('d1'), 'driverLocations/d1')));
+});
+test('M13: nearbyCars: a driver writes only their own hashed id, no driver id in it; anyone signed in lists them', async () => {
+  const car = { latitude: 52.301, longitude: -1.902, heading: 90, vehicleType: 'RouteMini', online: true, updatedAt: serverTimestamp() };
+  await assertSucceeds(setDoc(doc(as('d1'), `nearbyCars/${carIdOf('d1')}`), car));
+  await assertFails(setDoc(doc(as('d1'), `nearbyCars/${carIdOf('d2')}`), car));
+  await assertFails(setDoc(doc(as('d1'), 'nearbyCars/d1'), car));
+  await assertFails(setDoc(doc(as('d1'), `nearbyCars/${carIdOf('d1')}`), { ...car, driverId: 'd1' }));
+  await assertFails(setDoc(doc(as('pass1'), `nearbyCars/${carIdOf('pass1')}`), car), 'not a driver');
+  await assertSucceeds(getDocs(query(collection(as('pass1'), 'nearbyCars'), where('online', '==', true))));
+  await assertFails(getDocs(collection(env.unauthenticatedContext().firestore(), 'nearbyCars')));
+  await assertSucceeds(deleteDoc(doc(as('d1'), `nearbyCars/${carIdOf('d1')}`)));
+});
+test('M13: once old apps are off, a passenger reads a driver only while that driver is on their trip', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'rides/mine'), { riderId: 'pass1', driverId: 'd1', status: 'accepted' });
+    await setDoc(doc(db, 'drivers/d1'), driver('f1', { currentRideId: 'mine' }));
+    await setDoc(doc(db, 'drivers/d2'), driver('f1', { currentRideId: null }));
+  });
+  // Old apps: open until the switch.
+  await assertSucceeds(getDoc(doc(as('pass2'), 'drivers/d2')));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'config/app'), { privacy: { oldDriverRecords: 0 } }, { merge: true });
+  });
+  await assertSucceeds(getDoc(doc(as('pass1'), 'drivers/d1')));
+  await assertFails(getDoc(doc(as('pass2'), 'drivers/d1')));
+  await assertFails(getDoc(doc(as('pass1'), 'drivers/d2')));
+  await assertFails(getDoc(doc(as('dx'), 'drivers/d1')));
+  await assertSucceeds(getDoc(doc(as('d1'), 'drivers/d1')));
+  await assertSucceeds(getDoc(doc(as('own1'), 'drivers/d1')));
+  await assertSucceeds(getDoc(doc(as('adm'), 'drivers/d2')));
+});
+test('M13: a passenger cannot pre-set the driver card on a booking', () =>
+  assertFails(setDoc(doc(as('r1'), 'rides/card1'), { riderId: 'r1', status: 'searching', driverCard: { name: 'Fake' } })));

@@ -39,3 +39,20 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# emulator and tool logs (audit 13 Dec 2026)
+*.log
+firebase-debug*.log
+firestore-debug.log
+ui-debug.log
+database-debug.log
+pubsub-debug.log
+
+# secrets and service accounts: never commit
+.env
+.env.*
+*.env
+service-account*.json
+*-service-account.json
+*firebase-adminsdk*.json
+google-services.json.bak

@@ -53,7 +53,7 @@ await adminSet(`drivers/${uid}`, {
 });
 await adminSet(`driverPrivate/${uid}`, {
   phoneNumber: '07700900222', email: 'dan@private.dev', accountDetails: { sortCode: '123456', accountNumber: '12345678' },
-  nin: 'AB123456C', dob: '1980-01-02', address: '1 High Street, Redditch', emergencyContact: { name: 'Em', phone: '07700900333' },
+  nin: 'AB123456C', dob: '1980-01-02', address: '1 High Street, Redditch', emergencyContact: { name: 'Emma Contactperson', phone: '07700900333' },
 });
 await adminSet(`driverFiles/${uid}`, { motUrl: 'https://x/mot.jpg', driverLicenseFrontUrl: 'https://x/lic.jpg' });
 await adminSet(`pushTokens/${uid}`, { tokens: ['x'] });
@@ -129,8 +129,13 @@ assert.deepEqual(arc.deletedBy, { uid: adm.user.uid, name: 'Ops Admin', email: '
 assert.equal(arc.reason, why.reason); assert.equal(arc.status, 'deleted');
 assert.ok(arc.createdAt && arc.deletedAt);
 const text = JSON.stringify(arc);
-for (const bad of ['123456', '12345678', 'AB123456C', '1980', 'High Street', 'Em', '07700900333', 'https://', 'PCO-998877', 'done1', 'sortCode', 'nin', 'dob', 'address']) {
+// Values as whole text, field names as keys: short strings like "Em" or
+// "nin" turned up inside random ids and failed the run now and then.
+for (const bad of ['123456', '12345678', 'AB123456C', '1980', 'High Street', 'Emma Contactperson', '07700900333', 'https://', 'PCO-998877', 'done1']) {
   assert.ok(!text.includes(bad), `archive must not hold ${bad}`);
+}
+for (const key of ['sortCode', 'nin', 'dob', 'address']) {
+  assert.ok(!text.includes(`"${key}":`), `archive must not hold the field ${key}`);
 }
 assert.deepEqual(Object.keys(arc).sort(), ['approval', 'createdAt', 'deletedAt', 'deletedBy', 'driverType', 'email', 'fleetId', 'fleetName', 'forced',
   'name', 'phone', 'rating', 'ratingCount', 'reason', 'riderBlocked', 'role', 'roles', 'status', 'trips', 'uid', 'vehicle', 'walletBalance'].sort());

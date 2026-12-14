@@ -35,6 +35,12 @@
    ====================================== */
 
 const crypto = require("crypto");
+const limits = require("./limits");
+
+// Calls one operator may make from the dashboard in a day, and forwarding
+// tests one fleet may run (audit 13 Dec 2026, M2).
+const CALLS_PER_OPERATOR_DAY = 150;
+const FORWARD_TESTS_PER_DAY = 10;
 
 module.exports = (deps) => {
   const {functions, db, toE164, TWILIO_SECRETS, twilioConfig,
@@ -736,8 +742,14 @@ module.exports = (deps) => {
     const fleet = fleetSnap.data() || {};
     const line = fleet.phoneLine || {};
     const to = toE164(p.To);
-    if (!line.number || !to) {
-      return say("Sorry, that number can't be called.") + "<Hangup/>";
+    if (!line.number || !to || !limits.ukCallable(to)) {
+      return say("Sorry, only UK landlines and mobiles can be called " +
+        "from here.") + "<Hangup/>";
+    }
+    if (await limits.overLimit(db, `call_out_${uid}`,
+        CALLS_PER_OPERATOR_DAY)) {
+      return say("Sorry, that's the most calls for today. Please call " +
+        "from your own phone.") + "<Hangup/>";
     }
     const card = await fleetSnap.ref.collection("customers").doc(to).get();
     let allowed = card.exists;
@@ -854,7 +866,7 @@ module.exports = (deps) => {
   out.saveFleetPhoneSettings = functions.https.onCall(async (data, context) => {
     const me = await assertFleetManager(context, true);
     const ownNumber = toE164(data && data.ownNumber);
-    if (!ownNumber) {
+    if (!ownNumber || !limits.ukCallable(ownNumber)) {
       throw new HttpsError("invalid-argument",
           "Enter your taxi number, for example 01527 123456.");
     }
@@ -888,6 +900,15 @@ module.exports = (deps) => {
         if (!line.ownNumber) {
           throw new HttpsError("failed-precondition",
               "Save your taxi number first.");
+        }
+        if (!limits.ukCallable(line.ownNumber)) {
+          throw new HttpsError("failed-precondition",
+              "Your taxi number must be a UK landline or mobile.");
+        }
+        if (await limits.overLimit(db, `fwd_test_${me.fleetId}`,
+            FORWARD_TESTS_PER_DAY)) {
+          throw new HttpsError("resource-exhausted",
+              "That's a lot of tests today. Try again tomorrow.");
         }
         const tw = twilioConfig();
         const call = await twilioApi(tw, "POST", "/Calls.json", {

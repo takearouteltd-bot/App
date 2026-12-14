@@ -2,7 +2,7 @@
   "expo": {
     "name": "TakeARoute",
     "slug": "takearoute",
-    "version": "1.0.51",
+    "version": "1.0.52",
     "orientation": "portrait",
     "icon": "./assets/app-icon.png",
     "scheme": "takearoute",
@@ -16,7 +16,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.takearoute.app",
-      "buildNumber": "48",
+      "buildNumber": "49",
       "googleServicesFile": "./GoogleService-Info.plist",
       "config": {
         "googleMapsApiKey": "AIzaSyD2FkUIMuw3hkXi827QxnI8W1w2XX_KGd8"
@@ -44,6 +44,7 @@
         "backgroundColor": "#000000"
       },
       "edgeToEdgeEnabled": true,
+      "allowBackup": false,
       "googleServicesFile": "./google-services.json",
       "package": "com.takearoute.app",
       "config": {
@@ -56,7 +57,7 @@
         "VIBRATE",
         "com.google.android.gms.permission.AD_ID"
       ],
-      "versionCode": 48,
+      "versionCode": 49,
       "blockedPermissions": [
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ]

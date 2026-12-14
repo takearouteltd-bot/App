@@ -21,6 +21,8 @@
 const ROLES = ["admin", "super_admin"];
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
+const {TAKEN} = require("./staffLogins");
+
 module.exports = ({functions, admin, db}) => {
   const {HttpsError} = functions.https;
   const {FieldValue} = require("firebase-admin/firestore");
@@ -54,6 +56,9 @@ module.exports = ({functions, admin, db}) => {
     }
     if (!name) throw new HttpsError("invalid-argument", "Enter their name.");
 
+    // An existing account is checked below: a driver's or fleet's login is
+    // refused with its own message, and any other account that is not
+    // already an admin is refused (staffLogins.js).
     let user;
     let newLogin = false;
     try {
@@ -79,6 +84,9 @@ module.exports = ({functions, admin, db}) => {
     if (manager.exists && manager.data().isActive === true) {
       throw new HttpsError("already-exists",
           "That email is a fleet's staff login. Use another email.");
+    }
+    if (!newLogin && !existing.exists) {
+      throw new HttpsError("already-exists", TAKEN);
     }
     const was = existing.exists ? existing.data() : null;
     if (was && was.isActive === true && was.role === "super_admin" &&

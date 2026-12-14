@@ -23,6 +23,10 @@ on:
         type: boolean
         default: false
 
+# Read-only: no workflow writes to the repository (audit 13 Dec 2026).
+permissions:
+  contents: read
+
 concurrency:
   group: build-ipa
   cancel-in-progress: false
@@ -36,27 +40,17 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: maxim-lobanov/setup-xcode@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: latest-stable
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
 
       - name: Install
-        run: npm install --legacy-peer-deps --no-audit --no-fund
-
-      - name: App Store Connect key
-        env:
-          KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-        run: |
-          # altool looks in ~/private_keys.
-          mkdir -p ~/private_keys
-          printf '%s\n' "$KEY_P8" > ~/private_keys/AuthKey_$KEY_ID.p8
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
 
       - name: Signing certificate and profile
         env:
@@ -131,7 +125,7 @@ jobs:
           mkdir -p out && cp build/ipa/*.ipa "out/TakeARoute-$VERSION-$BUILD.ipa"
           echo "version=$VERSION-$BUILD" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: TakeARoute-ios-v${{ steps.ipa.outputs.version }}
           path: out/*.ipa
@@ -141,5 +135,13 @@ jobs:
         if: ${{ inputs.upload }}
         env:
           KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: xcrun altool --upload-app --type ios -f out/*.ipa --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"
+        run: |
+          # The App Store Connect key exists only for this step (audit 13 Dec
+          # 2026): written here, not before the build runs third-party code.
+          # altool looks in ~/private_keys.
+          mkdir -p ~/private_keys
+          trap 'rm -f ~/private_keys/AuthKey_$KEY_ID.p8' EXIT
+          printf '%s\n' "$KEY_P8" > ~/private_keys/AuthKey_$KEY_ID.p8
+          xcrun altool --upload-app --type ios -f out/*.ipa --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID"

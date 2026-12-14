@@ -171,21 +171,30 @@ rec = await waitRecord(job);
 assert.equal(rec.penalty.applied, true); assert.equal(rec.penalty.reason, 'every_cancel');
 assert.equal(await walletOf(), 12.5);
 
-step('old location with a radius set: no penalty, recorded as unknown');
+step('old location with a radius set: counted as near the pickup, recorded as unknown (audit 13 Dec 2026)');
 await setCancellation({ driverPenaltyMode: 1, driverPenaltyAmount: 5, driverPenaltyRadiusKm: 2 });
 await seedDriver(NEAR, { lastUpdated: new Date(Date.now() - 3600 * 1000) });
 job = await seedJob();
 await cancelJob(job.id);
 rec = await waitRecord(job);
-assert.equal(rec.penalty.applied, false); assert.equal(rec.penalty.reason, 'location_unknown');
-assert.equal(rec.distanceKm, null); assert.equal(rec.locationKnown, false); assert.equal(await walletOf(), 12.5);
+assert.equal(rec.penalty.applied, true); assert.equal(rec.penalty.reason, 'location_unknown');
+assert.equal(rec.distanceKm, null); assert.equal(rec.locationKnown, false); assert.equal(await walletOf(), 7.5);
 
 step('no location at all: same');
 await seedDriver(null);
 job = await seedJob();
 await cancelJob(job.id);
 rec = await waitRecord(job);
-assert.equal(rec.penalty.reason, 'location_unknown'); assert.equal(await walletOf(), 12.5);
+assert.equal(rec.penalty.reason, 'location_unknown'); assert.equal(rec.penalty.applied, true); assert.equal(await walletOf(), 2.5);
+
+step('audit 13 Dec 2026, M4: cancelling the job outright counts like giving it back');
+await seedDriver(NEAR);
+job = await seedJob();
+await updateDoc(doc(D.db, 'rides', job.id), { status: 'cancelled', cancelledBy: 'driver', cancelReason: 'driver_cancelled', cancelledAt: serverTimestamp() });
+rec = await waitRecord(job);
+assert.equal(rec.penalty.applied, true); assert.equal(await walletOf(), -2.5);
+// Back to where the steps below expect it.
+await adminSet(`driverWallets/${driverId}`, { availableBalance: 12.5 }, true);
 
 step('our own release after a failed card hold is not penalised and not recorded');
 await seedDriver(NEAR);

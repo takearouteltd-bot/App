@@ -97,6 +97,19 @@
 ====================================== */
 
 const {feeBlocked} = require("./platformFee");
+const {staffLogin} = require("./staffLogins");
+const limits = require("./limits");
+/**
+ * The id of a driver's car on the passengers' map (utils/sha256.js in the
+ * app, firestore.rules nearbyCars).
+ * @param {string} uid Driver.
+ * @return {string} Upper-case hex.
+ */
+const nearbyCarId = (uid) => require("crypto").createHash("sha256")
+    .update(`nearby:${uid}`).digest("hex").toUpperCase();
+// Caller lookups one staff login may make in a day (audit 13 Dec 2026, M3).
+const LOOKUPS_PER_DAY = 500;
+const EMAILS_PER_FLEET_DAY = 100;
 /* The app's Google Maps key (App/config/maps.js). It ships inside the app,
    so it is not a secret; Google restricts it to the Routes, Places and
    Geocoding services. */
@@ -1359,12 +1372,11 @@ module.exports = (deps) => {
           "Enter the fleet's monthly price.");
     }
 
-    let user;
-    try {
-      user = await admin.auth().getUserByEmail(email);
-    } catch (error) {
-      user = await admin.auth().createUser({email, displayName: ownerName});
-    }
+    // An existing account only if it was a fleet login before (a closed
+    // fleet's owner, a removed operator): never a passenger's or driver's.
+    const {user, newLogin} = await staffLogin({admin, HttpsError}, email,
+        ownerName, async (u) =>
+          (await db.collection("fleetManagers").doc(u.uid).get()).exists);
     const existing = await db.collection("fleetManagers").doc(user.uid).get();
     if (existing.exists && existing.data().isActive === true) {
       throw new HttpsError("already-exists",
@@ -1407,8 +1419,10 @@ module.exports = (deps) => {
     });
     await batch.commit();
 
-    const link = await admin.auth().generatePasswordResetLink(email)
-        .catch(() => null);
+    // A set-password link only for a login made just now: never one that
+    // opens an account someone already uses.
+    const link = newLogin ? await admin.auth()
+        .generatePasswordResetLink(email).catch(() => null) : null;
     return {fleetId: fleetRef.id, joinCode, passwordLink: link};
   });
 
@@ -1458,12 +1472,12 @@ module.exports = (deps) => {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
       throw new HttpsError("invalid-argument", "Enter their email address.");
     }
-    let user;
-    try {
-      user = await admin.auth().getUserByEmail(email);
-    } catch (error) {
-      user = await admin.auth().createUser({email, displayName: name});
-    }
+    // An existing account only if it is already this fleet's staff login.
+    const {user, newLogin} = await staffLogin({admin, HttpsError}, email,
+        name, async (u) => {
+          const m = await db.collection("fleetManagers").doc(u.uid).get();
+          return m.exists && m.data().fleetId === me.fleetId;
+        });
     const [mgr, adm] = await Promise.all([
       db.collection("fleetManagers").doc(user.uid).get(),
       db.collection("admins").doc(user.uid).get(),
@@ -1478,8 +1492,8 @@ module.exports = (deps) => {
       name, email, isActive: true,
       createdAt: FieldValue.serverTimestamp(), createdBy: me.uid,
     });
-    const link = await admin.auth().generatePasswordResetLink(email)
-        .catch(() => null);
+    const link = newLogin ? await admin.auth()
+        .generatePasswordResetLink(email).catch(() => null) : null;
     return {uid: user.uid, passwordLink: link};
   });
 
@@ -1591,6 +1605,12 @@ module.exports = (deps) => {
           `${driver.removedFromFleetName || "Your fleet"} removed you and ` +
           "only they can reinstate this account. To drive with your own " +
           "car for another fleet, delete this account and register again.");
+    }
+    // Any other suspension (TakeARoute's): joining a fleet must not be a way
+    // round it (audit 13 Dec 2026, H3).
+    if (driver && driver.blocked === true) {
+      throw new HttpsError("failed-precondition",
+          "This driver account is suspended. Please contact TakeARoute.");
     }
   }
 
@@ -1828,8 +1848,11 @@ module.exports = (deps) => {
     await db.runTransaction(async (tx) => {
       const snap = await tx.get(driverRef);
       const driver = snap.exists ? snap.data() : null;
+      // Only a suspension this fleet made itself: never one by TakeARoute
+      // (audit 13 Dec 2026, H3).
       if (!driver || driver.blockedKind !== "fleet_removed" ||
-          driver.removedFromFleetId !== me.fleetId || !driver.blocked) {
+          driver.removedFromFleetId !== me.fleetId || !driver.blocked ||
+          driver.blockedByFleet !== me.fleetId) {
         throw new HttpsError("not-found",
             "This driver is not waiting to be reinstated by you.");
       }
@@ -2034,7 +2057,16 @@ module.exports = (deps) => {
       // Their passenger account is untouched.
       const suspendNow = type === "company";
       const fleetName = driver.fleetName || "the fleet";
-      const blockFields = suspendNow ? {
+      // Suspended by TakeARoute already: that suspension stays as it is, so
+      // the fleet can never lift it by reinstating them (audit 13 Dec 2026,
+      // H3). Only the record of who removed them is added.
+      const takeARouteBlock = driver.blocked === true &&
+        driver.blockedByFleet !== fleetId;
+      const blockFields = suspendNow && takeARouteBlock ? {
+        removedFromFleetId: fleetId,
+        removedFromFleetName: fleetName,
+        status: "offline",
+      } : suspendNow ? {
         blocked: true,
         blockedReason: opts.closing ? `${fleetName} has closed` :
           `Removed from ${fleetName}`,
@@ -2175,6 +2207,8 @@ module.exports = (deps) => {
         }
         await snap.ref.delete();
         await db.collection("driverLocations").doc(context.params.id)
+            .delete().catch(() => null);
+        await db.collection("nearbyCars").doc(nearbyCarId(context.params.id))
             .delete().catch(() => null);
         console.log("Removed stray driver record", context.params.id);
         return null;
@@ -2385,6 +2419,7 @@ module.exports = (deps) => {
       db.collection("users").doc(uid),
       db.collection("pushTokens").doc(uid),
       db.collection("driverLocations").doc(uid),
+      db.collection("nearbyCars").doc(nearbyCarId(uid)),
       privacy.privateRef(uid), privacy.filesRef(uid),
       db.collection("riderPublic").doc(uid)]) {
       await db.recursiveDelete(ref);
@@ -3002,6 +3037,12 @@ module.exports = (deps) => {
     const me = await assertFleetManager(context, false);
     const phone = toE164(data && data.phone);
     if (!phone) return {appUser: false, liveJobs: []};
+    // Audit 13 Dec 2026, M3: a limit per staff login, so numbers cannot be
+    // run through by the thousand.
+    if (await limits.overLimit(db, `lookup_${me.uid}`, LOOKUPS_PER_DAY)) {
+      throw new HttpsError("resource-exhausted",
+          "That's a lot of number lookups today. Try again tomorrow.");
+    }
     const [rider, liveJobs] = await Promise.all([findRiderByPhone(phone),
       liveJobsForNumber(me, phone).catch((e) => {
         console.error("liveJobsForNumber", e.message);
@@ -3009,22 +3050,34 @@ module.exports = (deps) => {
       })]);
     const cardRef = db.collection("fleets").doc(me.fleetId)
         .collection("customers").doc(phone);
+    // Only a contact card the office already has is updated: looking a
+    // number up no longer makes one (a card lets staff ring the number).
+    const card = await cardRef.get();
     if (!rider) {
-      await cardRef.set({appUser: false}, {merge: true}).catch(() => {});
+      if (card.exists) {
+        await cardRef.set({appUser: false}, {merge: true}).catch(() => {});
+      }
       return {appUser: false, liveJobs};
     }
-    const card = await cardRef.get();
-    await cardRef.set(Object.assign({appUser: true, riderId: rider.uid},
-        card.exists && card.data().name ? {} : {name: rider.name}),
-    {merge: true});
+    if (card.exists) {
+      await cardRef.set(Object.assign({appUser: true, riderId: rider.uid},
+          card.data().name ? {} : {name: rider.name}), {merge: true});
+    }
     let activeRide = null;
     if (rider.currentRideId) {
       const r = await db.collection("rides").doc(rider.currentRideId).get();
       const live = ["searching", "accepted", "arrived", "ongoing"];
       if (r.exists && live.includes(r.data().status)) {
-        activeRide = Object.assign(await liveJobRow(r.id, r.data(), me), {
-          pickup: (r.data().pickupLocation || {}).address || "",
-          withFleet: r.data().fleetId === me.fleetId});
+        // Where and with whom only for this office's own job; otherwise
+        // just that they are on an app trip (audit 13 Dec 2026, M3).
+        const ownTrip = r.data().fleetId === me.fleetId;
+        activeRide = ownTrip ?
+          Object.assign(await liveJobRow(r.id, r.data(), me), {
+            pickup: (r.data().pickupLocation || {}).address || "",
+            withFleet: true}) :
+          {id: r.id, own: false, app: true, hidden: true,
+            status: r.data().status, pickup: "", dropoff: "", driver: null,
+            withFleet: false};
         if (!liveJobs.some((j) => j.id === r.id)) liveJobs.push(activeRide);
       }
     }
@@ -4179,7 +4232,23 @@ module.exports = (deps) => {
   out.saveDriverContact = functions.https.onCall(async (data, context) => {
     const d = data || {};
     const driverId = text(d.driverId, 128);
-    const {isAdmin, by} = await contactAccess(context, driverId);
+    const {isAdmin, by, driver} = await contactAccess(context, driverId);
+    // Only a real driver's sign-in: never an admin's or fleet staff's,
+    // whose email or phone this would move to someone else's (an admin
+    // could make a driver record for any account and so take over a super
+    // admin; audit 13 Dec 2026, M1).
+    const [asAdmin, asStaff] = await Promise.all([
+      db.collection("admins").doc(driverId).get(),
+      db.collection("fleetManagers").doc(driverId).get(),
+    ]);
+    if (asAdmin.exists || asStaff.exists) {
+      throw new HttpsError("failed-precondition",
+          "This account is a staff login. Change it on the staff page.");
+    }
+    if (driver.onboardingComplete !== true) {
+      throw new HttpsError("failed-precondition",
+          "This driver hasn't finished applying yet.");
+    }
     const update = {};
     const userUpdate = {};
     if (d.phone !== undefined) {
@@ -5634,9 +5703,17 @@ module.exports = (deps) => {
    * @param {Object} fleet Fleet document.
    * @param {string} to Recipient.
    * @param {Object} mail {subject, html, text}.
+   * @param {string} fleetId The fleet, for its daily limit.
    * @return {Promise<void>}
    */
-  async function sendFleetEmail(fleet, to, mail) {
+  async function sendFleetEmail(fleet, to, mail, fleetId) {
+    // A day's limit per fleet: the emails go from our sending domain to
+    // any address staff type (audit 13 Dec 2026).
+    if (await limits.overLimit(db, `fleet_email_${fleetId || "x"}`,
+        EMAILS_PER_FLEET_DAY)) {
+      throw new HttpsError("resource-exhausted",
+          "That's the most emails for today. Try again tomorrow.");
+    }
     const apiKey = process.env.RESEND_API_KEY;
     if (!apiKey) {
       throw new HttpsError("failed-precondition",
@@ -5693,7 +5770,7 @@ module.exports = (deps) => {
         }
         await sendFleetEmail(me.fleet, to, invoiceEmail(Object.assign({},
             invoice, {issuedAt: asDate(invoice.issuedAt),
-              dueAt: asDate(invoice.dueAt)})));
+              dueAt: asDate(invoice.dueAt)})), me.fleetId);
         await ref.update({sentAt: FieldValue.serverTimestamp(), sentTo: to});
         return {sentTo: to};
       });
@@ -5737,7 +5814,7 @@ module.exports = (deps) => {
               "This account owes nothing at the moment.");
         }
         await sendFleetEmail(me.fleet, account.email,
-            balanceEmail(invoiceFrom(me.fleet), account, owed));
+            balanceEmail(invoiceFrom(me.fleet), account, owed), me.fleetId);
         return {sentTo: account.email, totalPence: total};
       });
 

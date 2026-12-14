@@ -4,9 +4,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { View, StyleSheet, Animated, Easing } from 'react-native';
 import { Text } from '../../components/ui/Text';
 import { useRoute, useNavigation } from '@react-navigation/native';
-import { doc, onSnapshot, getDoc } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { money } from '../../utils/appConfig';
+import { loadDriverCard } from '../../utils/rideDriver';
 import EmailReceiptButton from '../../components/EmailReceiptButton';
 import StarRating from '../../components/StarRating';
 import TipCard from '../../components/TipCard';
@@ -44,7 +45,8 @@ export default function RiderRideCompletedScreen() {
 
   useEffect(() => {
     if (!ride?.driverId) return;
-    getDoc(doc(db, 'drivers', ride.driverId)).then((s) => s.exists() && setDriver(s.data())).catch(() => {});
+    // The ride's driver card (or, on older rides, the record while allowed).
+    loadDriverCard(ride).then((card) => card && setDriver({ firstName: card.name })).catch(() => {});
   }, [ride?.driverId]);
 
   // One entrance: the total settles into place. Nothing else moves.
@@ -121,7 +123,7 @@ export default function RiderRideCompletedScreen() {
     rideCredit > 0 ? ['Ride credit', -rideCredit] : null,
   ].filter(Boolean);
 
-  const driverName = driver?.fullName || driver?.firstName || 'your driver';
+  const driverName = driver?.firstName || 'your driver';
 
   return (
     <Screen>

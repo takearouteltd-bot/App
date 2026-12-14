@@ -304,31 +304,30 @@ assert.deepEqual(caps1.map((c) => c.amount).sort((a, b) => a - b), [extraHold.am
 assert.equal(stripeCalls.filter((c) => c.op === 'create' && c.type === 'extra_charge').length, 0);
 step('completed at the new place: the first hold and the second hold are captured in full, nothing charged on its own');
 
-/* ------------------------------ the card won't cover it: cash ------------------------------ */
+/* ------------------------------ the card won't cover it ------------------------------ */
+// Audit 13 Dec 2026, M10: the hold comes first; a refused card means no change.
 const t2 = await seedTrip({}, { amount: Math.round(BOOKED * 100), pm: 'pm_decline' });
 const a2 = await R.call('requestDestinationChange', { rideId: t2.id, destination: N, confirm: true, quotedTotal: NEW });
 assert.equal(a2.requested, true);
 const ans2 = await DR.call('answerDestinationChange', { rideId: t2.id, n: 1, accept: true });
-const due = r2(NEW - BOOKED);
-assert.equal(ans2.cashExtraDue, due);
+assert.equal(ans2.outcome, 'declined'); assert.equal(ans2.reason, 'card');
 ride = await get(`rides/${t2.id}`);
-assert.equal(ride.cashExtraDue, due);
-assert.equal(ride.holdRaise.how, 'cash');
-assert.equal(ride.fare.total, NEW);
+assert.equal(ride.destinationChange.state, 'declined');
+assert.equal(ride.destinationChange.declinedBecause, 'card');
+assert.equal(ride.fare.total, BOOKED);
+assert.equal(ride.dropoffLocation.address, D.address);
+assert.equal(ride.cashExtraDue, undefined);
 assert.equal(ride.extraHolds, undefined);
-step(`second hold refused: the change still goes ahead and the driver collects £${due} extra in cash (cashExtraDue)`);
+step('second hold refused: the change is not made, the trip continues to the old drop-off at the booked fare');
 
-await carAt(N, t2.id);
+await carAt(D, t2.id);
 await complete(t2.id);
 ride = await until(async () => { const r = await get(`rides/${t2.id}`); return r.paymentStatus === 'captured' && r; }, 'the capture of trip 2');
 const cap2 = stripeCalls.filter((c) => c.op === 'capture' && c.id === t2.piId);
 assert.equal(cap2.length, 1);
 assert.equal(cap2[0].amount, Math.round(BOOKED * 100));
-assert.equal(ride.fare.finalTotal, NEW);
-assert.equal(ride.fare.cashExtra, due);
-assert.equal(ride.fare.cardTotal, BOOKED);
-assert.equal(ride.extraChargeFailed, false);
-step('completed: the card is charged only what was held, the rest recorded as cash (fare.cashExtra, fare.cardTotal)');
+assert.equal(ride.fare.cashExtra, undefined);
+step('completed: the card is charged the booked fare');
 
 /* ------------------------------ old position ------------------------------ */
 const t3 = await seedTrip();
@@ -357,13 +356,24 @@ assert.equal(q6.quote.total, price(routeKm(P, S, CAR) + routeKm(CAR, N)));
 assert.deepEqual(routeCalls.at(-2).map((p) => p.latitude), [P.latitude, S.latitude, CAR.latitude]);
 step('a stop already passed is part of the distance driven (pickup, stop, car)');
 
+/** Waits for the server to record the car's position on the trip's route
+    (routeTrail.js), as it does for every position the phone sends. */
+async function onTrail(rideId, point) {
+  await until(async () => {
+    const list = (await (await fetch(`${REST}/rides/${rideId}/trail`, { headers: H })).json()).documents || [];
+    return list.some((d) => (val(d.fields.points) || []).some((p) => p.s === 'o' &&
+      Math.abs(Number(p.lat) - point.latitude) < 0.001 && Math.abs(Number(p.lng) - point.longitude) < 0.001));
+  }, 'the position on the recorded route');
+}
+const carPast = async (rideId) => { await carAt(PAST, rideId); await onTrail(rideId, PAST); };
+
 /* ------------------------------ extended trips ------------------------------ */
 const t7 = await seedTrip({ paymentMethod: 'cash' });
 await carAt({ latitude: D.latitude + 0.001, longitude: D.longitude }, t7.id);
 ride = await until(async () => { const r = await get(`rides/${t7.id}`); return r.reachedDropoffAt && r; }, 'the car at the drop-off');
 assert.ok(ride.reachedDropoffPoint);
 await refused(updateDoc(doc(DR.db, 'rides', t7.id), { reachedDropoffAt: serverTimestamp() }), null, 'permission-denied');
-await carAt(PAST, t7.id);
+await carPast(t7.id);
 await complete(t7.id);
 ride = await until(async () => { const r = await get(`rides/${t7.id}`); return r.paymentStatus === 'cash' && r.extendedTrip && r; }, 'trip 7 settled');
 const LONG = price(BOOKED_KM + routeKm(D, PAST));
@@ -395,7 +405,7 @@ step('only the passenger can answer, not by writing the ride; approved: the cash
 const t8 = await seedTrip();
 await carAt({ latitude: D.latitude - 0.001, longitude: D.longitude }, t8.id);
 await until(async () => (await get(`rides/${t8.id}`)).reachedDropoffAt, 'the car at the drop-off');
-await carAt(PAST, t8.id);
+await carPast(t8.id);
 // What the driver app writes when they end the trip over 0.5 km from the
 // drop-off ("Passenger got out here"): without the server's evidence that
 // would be the fare so far; with it, the trip is extended.
@@ -433,7 +443,7 @@ async function extendedCardTrip(extra = {}, hold) {
   const t = await seedTrip(extra, hold);
   await carAt(D, t.id);
   await until(async () => (await get(`rides/${t.id}`)).reachedDropoffAt, 'the car at the drop-off');
-  await carAt(PAST, t.id);
+  await carPast(t.id);
   await complete(t.id);
   await until(async () => { const r = await get(`rides/${t.id}`); return r.paymentStatus && r.paymentStatus !== 'authorized' && r.extendedTrip && r; }, 'extended trip settled');
   return t;
@@ -513,6 +523,30 @@ assert.equal(ride.extendedTrip, undefined);
 assert.equal(ride.fare.finalTotal, BOOKED);
 await adminSet('config/app', { extendedTrips: { enabled: 1 } }, true);
 step('extended trips switched off (extendedTrips.enabled 0): the same trip keeps its fare');
+
+const FAR = { latitude: 52.60, longitude: -1.9 };
+const t16 = await seedTrip({ paymentMethod: 'cash' });
+await carAt(D, t16.id);
+await until(async () => (await get(`rides/${t16.id}`)).reachedDropoffAt, 'the car at the drop-off');
+await carAt(FAR, t16.id);
+await onTrail(t16.id, FAR);
+await complete(t16.id);
+ride = await until(async () => { const r = await get(`rides/${t16.id}`); return r.paymentStatus === 'cash' && r.extendedTrip && r; }, 'trip 16 settled');
+assert.equal(ride.extendedTrip.capped, true);
+assert.equal(ride.extendedTrip.extra, r2(Math.min(20, BOOKED * 0.5)));
+assert.equal(ride.extendedTrip.newFare, r2(BOOKED + ride.extendedTrip.extra));
+assert.ok(ride.extendedTrip.uncappedExtra > ride.extendedTrip.extra);
+step('audit 13 Dec 2026, H7: extra miles are capped at the smaller of £20 or half the fare');
+
+const t17 = await seedTrip({ paymentMethod: 'cash' });
+await carAt(D, t17.id);
+await until(async () => (await get(`rides/${t17.id}`)).reachedDropoffAt, 'the car at the drop-off');
+await carAt(PAST, t17.id, 10 * 60 * 1000);
+await complete(t17.id);
+ride = await until(async () => { const r = await get(`rides/${t17.id}`); return r.paymentStatus === 'cash' && r; }, 'trip 17 settled');
+assert.equal(ride.extendedTrip, undefined);
+assert.equal(ride.fare.finalTotal, BOOKED);
+step('audit 13 Dec 2026, H7: a car position 10 minutes old adds no extra miles');
 
 console.log(`\nAll ${steps} destination change checks passed.`);
 fake.close();

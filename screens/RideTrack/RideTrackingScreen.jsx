@@ -23,6 +23,7 @@ import SafetyButton from '../../components/SafetyButton';
 import ShareTripButton from '../../components/ShareTripButton';
 import DriverPhotoPlate from '../../components/DriverPhotoPlate';
 import { confirmMaskedCall } from '../../utils/calling';
+import { watchDriver } from '../../utils/rideDriver';
 import {
   COLORS,
   TYPE,
@@ -81,9 +82,7 @@ export default function RideTrackingScreen() {
   const listeningDriverId = useRef(null);
 
   const listenToDriver = (driverId) =>
-    onSnapshot(doc(db, 'drivers', driverId), (snap) => {
-      if (!snap.exists()) return;
-      const driver = snap.data();
+    watchDriver(driverId, (driver) => {
       setDriverData(driver);
       if (isCoord(driver.location)) {
         setDriverLocation({

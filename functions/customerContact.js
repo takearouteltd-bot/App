@@ -32,6 +32,19 @@
 const E164 = /^\+[1-9][0-9]{7,14}$/;
 
 /**
+ * Milliseconds from a Firestore time, a Date, a number or text; 0 if none.
+ * @param {*} t Time.
+ * @return {number}
+ */
+function toMs(t) {
+  if (!t) return 0;
+  if (typeof t.toMillis === "function") return t.toMillis();
+  const n = t instanceof Date ? t.getTime() :
+    typeof t === "number" ? t : Date.parse(t);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/**
  * Whether a value is a full phone number (as opposed to the masked tail).
  * @param {*} v Value.
  * @return {boolean}
@@ -207,9 +220,51 @@ module.exports = ({functions, db}) => {
         return null;
       });
 
+  /* Daily: a customer's number is kept with a finished trip for 30 days,
+     then deleted (audit 13 Dec 2026). The office's contact card for the
+     customer is theirs to keep or delete; this is the copy on each trip. */
+  const KEEP_DAYS = 30;
+  const purgeRideContacts = functions.pubsub.schedule("every day 04:10")
+      .timeZone("Europe/London").onRun(async () => {
+        const cutoff = new Date(Date.now() - KEEP_DAYS * 86400000);
+        let removed = 0;
+        let kept = 0;
+        let last = null;
+        for (let round = 0; round < 20; round++) {
+          let q = contacts.where("createdAt", "<", cutoff)
+              .orderBy("createdAt");
+          if (last) q = q.startAfter(last);
+          const snap = await q.limit(300).get();
+          if (snap.empty) break;
+          const rides = await db.getAll(...snap.docs.map((d) =>
+            db.collection("rides").doc(d.id)));
+          const batch = db.batch();
+          rides.forEach((r, i) => {
+            const data = r.exists ? r.data() : null;
+            const endedMs = data ? Math.max(
+                toMs(data.completedAt), toMs(data.cancelledAt)) : 0;
+            // Gone, or ended over 30 days ago. A trip booked far ahead
+            // keeps its number until it has run.
+            if (!data || (["completed", "cancelled", "canceled"]
+                .includes(data.status) &&
+                endedMs < cutoff.getTime())) {
+              batch.delete(snap.docs[i].ref);
+              removed++;
+            } else {
+              kept++;
+            }
+          });
+          await batch.commit();
+          last = snap.docs[snap.docs.length - 1];
+          if (snap.size < 300) break;
+        }
+        console.log("Ride contacts removed", removed, "kept", kept);
+        return null;
+      });
+
   return {
     customerPhone, phonesForChange, ridesForNumber, writeContact,
-    functions: {syncRideContact},
+    functions: {syncRideContact, purgeRideContacts},
   };
 };
 

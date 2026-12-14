@@ -5,9 +5,10 @@ import { Alert } from '../../../components/ui/alert';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
-import { arrayRemove, arrayUnion, doc, getDoc, onSnapshot, setDoc, deleteField } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, doc, onSnapshot, setDoc, deleteField } from 'firebase/firestore';
 import { auth, db } from '../../../config/firebase';
 import { money } from '../../../utils/appConfig';
+import { loadDriverCard } from '../../../utils/rideDriver';
 import { stopsOf } from '../../../utils/stops';
 import EmailReceiptButton from '../../../components/EmailReceiptButton';
 import StarRating from '../../../components/StarRating';
@@ -130,17 +131,16 @@ export default function RiderTripDetailsScreen() {
       }
 
       try {
-        const driverDoc = await getDoc(doc(db, 'drivers', trip.driverId));
-        if (driverDoc.exists()) {
-          const driverData = driverDoc.data();
+        // The ride's driver card (or, on older rides, the record while allowed).
+        const card = await loadDriverCard(trip);
+        if (card) {
           setDriver({
-            name: driverData.name || driverData.fullName || 'Driver',
-            image: driverData.profileImage || driverData.selfieUrl,
-            rating: driverData.rating || driverData.averageRating || null,
-            vehicle: driverData
-              ? `${driverData.makeModel || ''} ${driverData.registrationNumber || ''} `.trim()
-              : 'Vehicle',
-            phone: driverData.phone || '',
+            name: card.name,
+            firstName: card.name,
+            image: card.image,
+            rating: card.rating,
+            vehicle: `${card.car || ''} ${card.registration || ''}`.trim() || 'Vehicle',
+            registrationNumber: card.registration,
           });
         }
       } catch (error) {

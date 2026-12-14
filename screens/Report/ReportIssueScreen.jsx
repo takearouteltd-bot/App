@@ -20,7 +20,6 @@ import {
   addDoc,
   serverTimestamp,
   doc,
-  getDoc,
   setDoc,
   arrayUnion,
 } from 'firebase/firestore';
@@ -29,6 +28,7 @@ import {
   ScreenHeader, Card, Field, Button, Footer,
 } from '../../components/ui/kit';
 import { haptics } from '../../utils/haptics';
+import { loadDriverCard } from '../../utils/rideDriver';
 
 const DANGER = COLORS.red;
 const WARNING = COLORS.amber;
@@ -177,13 +177,9 @@ export default function ReportIssueScreen() {
       // and Trip Details and Profile > Safety manage. It used to only file a
       // report, so the passenger could be matched with the driver again.
       if (isDontMatch && user?.uid && trip?.driverId) {
-        let driver = {};
-        try {
-          const snap = await getDoc(doc(db, 'drivers', trip.driverId));
-          if (snap.exists()) driver = snap.data();
-        } catch (e) {
-          // The name is only a label for the undo list.
-        }
+        // The name is only a label for the undo list: the ride's driver card.
+        const card = (await loadDriverCard(trip).catch(() => null)) || {};
+        const driver = { name: card.name, registrationNumber: card.registration };
         await setDoc(
           doc(db, 'riders', user.uid),
           {

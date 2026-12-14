@@ -1,9 +1,11 @@
 const functions = require("firebase-functions");
 // Before anything opens a record: no id with a slash, server-wide (ids.js).
 require("./ids").guardDocIds();
+const limits = require("./limits");
 const {feeBlocked} = require("./platformFee");
 const {membershipOn} = require("./membershipSwitch");
 const {arrivalUnconfirmed} = require("./arrivalCheck");
+const {endedEarlyFare} = require("./earlyEnd");
 const admin = require("firebase-admin");
 // FieldValue imported directly too: admin.firestore.FieldValue is not
 // filled in under the functions emulator, which the tests run against.
@@ -565,57 +567,21 @@ function cancellationFee(before, after) {
 }
 
 /**
- * True for the update where a passenger ends a trip that is under way. That
- * ride is not left cancelled: chargeTripEndedEarly completes it at the fare
- * so far, so cancelRidePayment and the cancel push leave it alone.
+ * True for the update where the passenger, or the driver ("Cancel trip"),
+ * ends a trip that is under way. That ride is not left cancelled:
+ * chargeTripEndedEarly completes it at the fare so far, so cancelRidePayment
+ * and the cancel push leave it alone. A driver's "Cancel trip" used to
+ * leave it cancelled, so a cash fare taken that way paid no platform fee or
+ * fleet commission (audit 13 Dec 2026, M5).
  * @param {Object} before Ride before the update.
  * @param {Object} after Ride after the update.
- * @return {boolean} Whether this is a passenger ending the trip early.
+ * @return {boolean} Whether this is a trip ended early.
  */
 function passengerEndedEarly(before, after) {
   return before.status === "ongoing" &&
     ["cancelled", "canceled"].includes(after.status) &&
-    after.endedEarly === true && after.cancelledBy === "rider";
-}
-
-/**
- * The fare for a trip the passenger ended early: the agreed fare times the
- * share of the journey done, measured as how much nearer the drop-off the
- * car got (straight line, so a detour can't add to it). Without a position
- * for the car, the share of the planned trip time that has passed is used
- * instead. Never below the minimum fare and never above the agreed fare.
- * Waiting time is added later by chargeOnRideCompletion, as for any
- * completed trip.
- * @param {Object} ride Ride document.
- * @param {Object} endPoint {latitude, longitude} where the trip ended.
- * @param {number} minimumFare Minimum fare from config/app.
- * @param {number} now Time the trip ended, in ms.
- * @param {number=} leftKm Distance still to go, if already known (the
- *     driver's app records it when ending away from the drop-off).
- * @return {{total: number, fullTotal: number, percent: number}} Fare.
- */
-function endedEarlyFare(ride, endPoint, minimumFare, now = Date.now(),
-    leftKm = null) {
-  const fullTotal = Number(ride.fare && ride.fare.total) || 0;
-  const whole = distanceKm(ride.pickupLocation, ride.dropoffLocation);
-  const left = Number.isFinite(Number(leftKm)) && leftKm !== null ?
-    Number(leftKm) : distanceKm(endPoint, ride.dropoffLocation);
-  const started = toMillis(ride.startedAt);
-  const plannedMin = Number(ride.route && ride.route.durationMinutes);
-  let share = 1;
-  if (Number.isFinite(whole) && whole > 0.05 && Number.isFinite(left)) {
-    share = 1 - left / whole;
-  } else if (started && plannedMin > 0) {
-    share = (now - started) / (plannedMin * 60000);
-  }
-  share = Math.min(1, Math.max(0, share));
-  const floor = Math.min(minimumFare, fullTotal);
-  const total = Math.min(fullTotal, Math.max(floor, fullTotal * share));
-  return {
-    total: Math.round(total * 100) / 100,
-    fullTotal,
-    percent: Math.round(share * 100),
-  };
+    after.endedEarly === true &&
+    ["rider", "driver"].includes(after.cancelledBy);
 }
 
 /**
@@ -743,7 +709,9 @@ exports.createStripeCustomer = functions
         return {success: true, customerId: customer.id};
       } catch (error) {
         console.error("createStripeCustomer error:", error);
-        throw new functions.https.HttpsError("internal", error.message);
+        // Stripe's own wording stays in the log (audit 13 Dec 2026).
+        throw new functions.https.HttpsError("internal",
+            "We couldn't set up card payments just now. Please try again.");
       }
     });
 
@@ -766,7 +734,9 @@ exports.exchangePhoneAuthToken = functions.https.onCall(
       }
 
       try {
-        const decoded = await admin.auth().verifyIdToken(idToken);
+        // A signed-out or disabled account's token is refused even within
+        // its hour (audit 13 Dec 2026).
+        const decoded = await admin.auth().verifyIdToken(idToken, true);
 
         // Only allow this bridge for genuine phone sign-ins.
         const isPhoneUser =
@@ -826,7 +796,8 @@ exports.createSetupIntent = functions
         return {clientSecret: setupIntent.client_secret};
       } catch (error) {
         console.error("createSetupIntent error:", error);
-        throw new functions.https.HttpsError("internal", error.message);
+        throw new functions.https.HttpsError("internal",
+            "We couldn't add a card just now. Please try again.");
       }
     });
 
@@ -1713,9 +1684,11 @@ exports.chargeTripEndedEarly = functions
         const cfg = await loadAppConfig();
         const fare = endedEarlyFare(after, endPoint, cfg.fares.minimumFare,
             toMillis(after.cancelledAt) || Date.now());
+        const byDriver = after.cancelledBy === "driver";
         // Settings > Fares > "Passenger ends the trip early": the whole
         // agreed fare is due (percent still records how far they got).
-        const fullFare = Number(cfg.fares.earlyEndFullFare) > 0;
+        // Not when the driver ended it.
+        const fullFare = !byDriver && Number(cfg.fares.earlyEndFullFare) > 0;
         if (fullFare) fare.total = fare.fullTotal;
         // FV, as admin.firestore.FieldValue is missing in the emulator.
         const FieldValue = FV;
@@ -1724,7 +1697,7 @@ exports.chargeTripEndedEarly = functions
           "status": "completed",
           "completedAt": FieldValue.serverTimestamp(),
           "expiresAt": FieldValue.serverTimestamp(),
-          "endedEarlyBy": "rider",
+          "endedEarlyBy": byDriver ? "driver" : "rider",
           "completedAwayFromDropoff": true,
           "endedAtLocation": endPoint && endPoint.latitude ?
             {latitude: endPoint.latitude, longitude: endPoint.longitude} :
@@ -1736,7 +1709,17 @@ exports.chargeTripEndedEarly = functions
           "cancelledAt": FieldValue.delete(),
         });
 
-        if (after.driverId) {
+        if (byDriver && after.riderId) {
+          const amount = emailMoney(fare.total, rideCurrency(after));
+          await sendPush([after.riderId], {
+            channelId: "trip-updates",
+            data: {type: "trip", rideId},
+            title: "Your driver ended the trip early",
+            body: after.paymentMethod === "cash" ?
+              `You pay the fare so far: ${amount}.` :
+              `You pay the fare so far: ${amount}, charged to your card.`,
+          }).catch(() => null);
+        } else if (after.driverId) {
           const amount = emailMoney(fare.total, rideCurrency(after));
           await sendPush([after.driverId], {
             channelId: "trip-updates",
@@ -2144,8 +2127,11 @@ exports.creditDriverWalletOnRideCompletion = functions.firestore
  */
 function promoTopUpAmount(ride) {
   const fare = ride.fare || {};
-  // An agreed (offered) price is what was charged; no promo applies to it.
-  if (!fare.promoCode || fare.agreedPrice != null) return 0;
+  // An agreed (offered) price is what was charged; no promo applies to it,
+  // nor to a bidding ride, whose price is the passenger's own offer.
+  if (!fare.promoCode || fare.agreedPrice != null || ride.bidding === true) {
+    return 0;
+  }
   // Only a booking the server priced (checkAppFare wrote the discount), and
   // never a driver's own booking: TakeARoute pays this money itself.
   if (ride.pricing !== "checked" || !ride.priceCheck ||
@@ -2302,6 +2288,13 @@ exports.requestDriverPayout = functions
           const wallet = walletSnap.data();
           const driver = Object.assign({}, driverSnap.data(),
               secretSnap.exists ? secretSnap.data() : {});
+          // Only an approved driver is paid out (audit 13 Dec 2026, H5). A
+          // suspended one can still ask, but an admin always checks it
+          // (never paid automatically, below).
+          if (driverSnap.data().approved !== true) {
+            throw new functions.https.HttpsError("failed-precondition",
+                "Payouts start once your application is approved.");
+          }
 
           // Check sufficient balance
           if (wallet.availableBalance < requestedAmount) {
@@ -2357,7 +2350,8 @@ exports.requestDriverPayout = functions
 
           return {payoutId: payoutId, amount:
         requestedAmount, status: "pending_admin",
-          autoPayout: driver.autoPayout === true, driver};
+          autoPayout: driver.autoPayout === true && driver.blocked !== true,
+          driver};
         });
 
         console.log("New payout request:", result.payoutId,
@@ -3301,7 +3295,8 @@ exports.detachPaymentMethod = functions
       } catch (error) {
         if (error instanceof functions.https.HttpsError) throw error;
         console.error("Stripe detach error:", error);
-        throw new functions.https.HttpsError("internal", error.message);
+        throw new functions.https.HttpsError("internal",
+            "We couldn't remove that card just now. Please try again.");
       }
     });
 
@@ -4387,6 +4382,11 @@ exports.checkPromoCode = functions.https.onCall(async (data, context) => {
   const code = String((data && data.code) || "").toUpperCase()
       .replace(/[^A-Z0-9]/g, "").slice(0, 40);
   if (code.length < 3) return {ok: false, message: "This code is not valid."};
+  // So codes cannot be guessed by the thousand (audit 13 Dec 2026).
+  if (await limits.overLimit(db, `promocheck_${context.auth.uid}`, 30)) {
+    return {ok: false, message: "Too many tries today. Please try again " +
+      "tomorrow."};
+  }
   const ref = db.collection("promoCodes").doc(code);
   const [promoSnap, useSnap] = await Promise.all([ref.get(),
     ref.collection("uses").doc(context.auth.uid).get()]);
@@ -4495,7 +4495,12 @@ async function checkAppFare(rideId, ride) {
   // price; they are checked against that sum until passengers update,
   // rather than having their bookings refused.
   const mileApp = Array.isArray(ride.fare && ride.fare.mileRates);
-  const fare = chargesStops ?
+  // Once every live app prices this way (config/app pricing.oldAppPrices
+  // set to 0), only the current formula is accepted: the old ones let an
+  // altered app pick whichever of the four was cheapest (audit 13 Dec 2026,
+  // M8). Until then, older apps keep booking.
+  const oldApps = numSetting(raw.pricing, "oldAppPrices", 1) !== 0;
+  const fare = !oldApps ? priced.fare : chargesStops ?
     (mileApp ? priced.fare : priced.fareLegacy) :
     (mileApp ? priced.fareNoStopCharge : priced.fareLegacyNoStopCharge);
   // A discount only counts with a promo code (checked below). Without
@@ -4509,8 +4514,9 @@ async function checkAppFare(rideId, ride) {
   const price = Number(ride.bidding === true ? ride.offeredFare :
     ride.fare && ride.fare.total);
   // Room for an app that loaded the settings a little earlier, or a route
-  // Google worked out slightly differently a moment ago.
-  const floor = Math.round((lowest * 0.9 - 0.5) * 100) / 100;
+  // Google worked out slightly differently a moment ago: 5% and 25p (was
+  // 10% and 50p; audit 13 Dec 2026, M8).
+  const floor = Math.round((lowest * 0.95 - 0.25) * 100) / 100;
   const check = {
     expectedTotal: Math.round(expected * 100) / 100,
     distanceKm: Math.round(priced.distanceKm * 100) / 100,
@@ -4549,6 +4555,10 @@ async function checkAppFare(rideId, ride) {
     ...(code ? {} : live),
     "priceCheck": check,
     "fareEstimate": price,
+    // A bidding ride is charged its offer: the fare follows it, so a
+    // booking with a small fare.total and a large offer is charged the
+    // offer the driver saw (audit 13 Dec 2026, H9).
+    ...(ride.bidding === true ? {"fare.total": price} : {}),
     "fare.discountAmount": discountAmount,
     "fare.vatPercent": check.vatPercent,
     "currency": cfg.currency,
@@ -6432,6 +6442,8 @@ Object.assign(exports, require("./adminUsers")({functions, admin, db})
 // A phone customer's number, kept off the ride (customerContact.js).
 const customerContacts = require("./customerContact")({functions, db});
 Object.assign(exports, customerContacts.functions);
+// The passenger's view of their driver, on the ride (driverCard.js).
+Object.assign(exports, require("./driverCard")({functions, db}).functions);
 // The server checks a driver tapping Arrived was really at the pickup.
 Object.assign(exports, require("./arrivalCheck")({
   functions, db, loadAppConfig, distanceKm,

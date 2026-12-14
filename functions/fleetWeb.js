@@ -35,13 +35,23 @@
    ====================================== */
 
 const crypto = require("crypto");
+const limits = require("./limits");
 
 const BASE = process.env.WEB_BOOKER_BASE || "https://admin.takearoute.ltd";
 const CODE_MINUTES = 10;
 const CODE_TRIES = 5;
 const CODES_PER_PHONE_HOUR = 3;
 const CODES_PER_IP_HOUR = 10;
-const CODES_PER_FLEET_DAY = 300;
+// Was 300 a day per fleet: anyone could use it up and lock the fleet's page
+// for the day. Now an hour, with per-number and per-address day limits
+// (audit 13 Dec 2026, M12).
+const CODES_PER_FLEET_HOUR = 100;
+const CODES_PER_PHONE_DAY = 8;
+const CODES_PER_IP_DAY = 30;
+// Bookings one mobile may make on one fleet's page in a day.
+const BOOKINGS_PER_PHONE_DAY = 10;
+// Days a tracking link shows the trip after it ended.
+const TRACK_DAYS_AFTER = 2;
 const SESSION_DAYS = 90;
 const LOOKUPS_PER_DAY = 200;
 const OPEN_BOOKINGS = 3;
@@ -91,7 +101,6 @@ module.exports = (deps) => {
   const token = (n) => crypto.randomBytes(n).toString("base64url");
   const money = (n) => `£${Number(n || 0).toFixed(2)}`;
   const isUkMobile = (p) => /^\+447\d{9}$/.test(String(p || ""));
-  const hourKey = () => new Date().toISOString().slice(0, 13);
   const dayKey = () => new Date().toISOString().slice(0, 10);
 
   /**
@@ -198,22 +207,6 @@ module.exports = (deps) => {
     return {ref, session, fleetId: session.fleetId, fleet, settings};
   }
 
-  /**
-   * Adds one to a counter and says whether it is now over the limit.
-   * @param {string} key webLimits doc id.
-   * @param {number} max Limit.
-   * @return {Promise<boolean>} Over.
-   */
-  async function overLimit(key, max) {
-    const ref = db.collection("webLimits").doc(key.slice(0, 200));
-    const n = await db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      const used = (snap.exists ? Number(snap.data().count || 0) : 0) + 1;
-      tx.set(ref, {count: used, at: Date.now()});
-      return used;
-    });
-    return n > max;
-  }
 
   /**
    * The words for when a booking is for.
@@ -346,13 +339,15 @@ module.exports = (deps) => {
         if (await isBlocked(fleetId, fleet, phone)) {
           throw new HttpsError("permission-denied", BLOCKED_TEXT);
         }
-        const req = context.rawRequest || {};
-        const ip = String((req.headers && req.headers["x-forwarded-for"]) ||
-          req.ip || "").split(",")[0].trim();
-        if (await overLimit(`ip_${sha(ip).slice(0, 24)}_${hourKey()}`,
-            CODES_PER_IP_HOUR) ||
-            await overLimit(`fleet_${fleetId}_${dayKey()}`,
-                CODES_PER_FLEET_DAY)) {
+        const ip = limits.callerIp(context.rawRequest);
+        const ipKey = `webcode_ip_${limits.hashOf(ip)}`;
+        if (await limits.overLimit(db, ipKey, CODES_PER_IP_HOUR, "hour") ||
+            await limits.overLimit(db, ipKey, CODES_PER_IP_DAY) ||
+            await limits.overLimit(db,
+                `webcode_phone_${limits.hashOf(phone)}`,
+                CODES_PER_PHONE_DAY) ||
+            await limits.overLimit(db, `webcode_fleet_${fleetId}`,
+                CODES_PER_FLEET_HOUR, "hour")) {
           throw new HttpsError("resource-exhausted",
               "Too many codes requested. Please try again later or call us.");
         }
@@ -509,6 +504,12 @@ module.exports = (deps) => {
         if (open >= OPEN_BOOKINGS) {
           throw new HttpsError("resource-exhausted", "You already have " +
             `${open} bookings open. Please call us for more.`);
+        }
+        if (await limits.overLimit(db,
+            `webbook_${fleetId}_${limits.hashOf(session.phone)}`,
+            BOOKINGS_PER_PHONE_DAY)) {
+          throw new HttpsError("resource-exhausted", "That's a lot of " +
+            "bookings today. Please call us to book.");
         }
         const trackToken = token(16);
         const result = await booking.bookPhoneJob({uid: null, fleetId, fleet,
@@ -771,6 +772,9 @@ module.exports = (deps) => {
               .where("expiresAt", "<", now - 3600 * 1000)),
           purge(db.collection("webLimits")
               .where("at", "<", now - 2 * 86400000)),
+          // Every counted limit (limits.js), past its three days.
+          purge(db.collection("rateLimits")
+              .where("expireAt", "<", new Date(now))),
           purge(db.collection("bookingLinks").where("expiresAt", "<", now)),
           // Card payment links (cardSwitch.js), a week after they ran out.
           purge(db.collection("cardLinks")
@@ -916,6 +920,16 @@ module.exports = (deps) => {
     const fleetSnap = appRide ? null :
       await db.collection("fleets").doc(r.fleetId).get();
     const fleet = fleetSnap && fleetSnap.exists ? fleetSnap.data() : {};
+    // Two days after the trip ended the link shows only that it ended, not
+    // where from and to (audit 13 Dec 2026): the text it came in lasts.
+    const endedMs = msOf(r.completedAt) || msOf(r.cancelledAt);
+    if (["completed", "cancelled", "canceled"].includes(r.status) &&
+        endedMs && Date.now() - endedMs > TRACK_DAYS_AFTER * 86400000) {
+      return {status: r.status, expired: true,
+        fleetName: appRide ? "TakeARoute" : fleet.name || r.fleetName || "",
+        phone: appRide ? "" : fleet.officePhone || fleet.phone || "",
+        pickup: null, dropoff: null, driver: null, canCancel: false};
+    }
     const result = {
       status: appRide && r.status === "searching" ? "dispatching" : r.status,
       fleetName: appRide ? "TakeARoute" : fleet.name || r.fleetName || "",

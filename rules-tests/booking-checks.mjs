@@ -283,6 +283,11 @@ id = await sixMiles({ total: 12 });
 r = await settled(id);
 assert.equal(val(r.pricing), 'checked'); assert.equal(Number(val(r.priceCheck.mapValue.fields.expectedTotal)), 12);
 await adminSet(`rides/${id}`, { status: 'completed' }, true);
+// Audit 13 Dec 2026, M8: once old apps are switched off, only the current formula counts.
+await adminSet('config/app', { pricing: { oldAppPrices: 0 } }, true);
+id = await sixMiles({ total: 12 });
+assert.equal(val((await settled(id)).cancelReason), 'price_changed');
+await adminSet('config/app', { pricing: { oldAppPrices: 1 } }, true);
 await adminSet('config/app', { fares: {} }, true);
 routeMeters = 1609;
 

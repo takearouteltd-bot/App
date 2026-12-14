@@ -525,6 +525,25 @@ assert.equal(r.fare.total, 10); assert.equal(r.fare.fullTotal, 10); assert.equal
 assert.equal(r.fare.finalTotal, 10.5);
 await config();
 
+step('audit 13 Dec 2026, M5: the driver taps "Cancel trip" mid-trip: completed at the fare so far, not left unpaid');
+const g4 = await seedTrip();
+await updateDoc(doc(DR.db, 'rides', g4), { status: 'cancelled', cancelledBy: 'driver', cancelReason: 'driver_ended_mid_trip', endedEarly: true, cancelledAt: serverTimestamp() });
+r = await until(async () => { const x = await ride(g4); return x.paymentStatus === 'cash' && x; }, 'the driver-ended trip settled');
+assert.equal(r.status, 'completed'); assert.equal(r.endedEarlyBy, 'driver');
+assert.equal(r.fare.finalTotal, 6.5);
+
+step('audit 13 Dec 2026, M9: a card payment made for a lower fare than the trip now costs is given back, not taken as paid');
+const g5 = await seedTrip();
+res = await R.call('cardSwitchStart', { rideId: g5 });
+const g5Pi = Object.values(intents).find((p) => p.client_secret === res.clientSecret);
+await adminSet(`rides/${g5}`, { fare: { total: 25, subtotal: 20.83, vat: 4.17, vatPercent: 20, currency: 'GBP' }, fareEstimate: 25 }, true);
+confirm(g5Pi.id);
+res = await R.call('cardSwitchStatus', { rideId: g5 });
+assert.equal(res.state, 'failed');
+r = await ride(g5);
+assert.equal(r.paymentMethod, 'cash');
+assert.equal(intents[g5Pi.id].status, 'canceled');
+
 /* ----------------- 6. the window, settings, taxi firm jobs ----------------- */
 step(`after the window (${30} minutes): refused in the app and by link; a longer window in Settings allows it`);
 const w = await seedTrip({ status: 'completed', completedAt: new Date(Date.now() - 31 * 60000), paymentStatus: 'cash', fare: { total: 10, finalTotal: 10.5 } });

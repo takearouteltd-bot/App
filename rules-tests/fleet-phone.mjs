@@ -245,6 +245,11 @@ r = await twilio({ step: 'outgoing' }, { CallSid: 'CA8', From: `client:fm_${opUi
 assert.match(r.body, /Only your own customers and drivers/); assert.doesNotMatch(r.body, /<Dial/);
 r = await twilio({ step: 'outgoing' }, { CallSid: 'CA9', From: 'client:fm_nobody', To: '+447700900123' });
 assert.match(r.body, /can&apos;t call from here/);
+// Audit 13 Dec 2026, M2: even a customer's card on a premium or foreign number is not rung.
+await adminSet(`fleets/${f.fleetId}/customers/+449012345678`, { phone: '+449012345678', name: 'Premium' });
+r = await twilio({ step: 'outgoing' }, { CallSid: 'CA9b', From: `client:fm_${opUid}`, To: '+449012345678' });
+assert.match(r.body, /only UK landlines and mobiles/); assert.doesNotMatch(r.body, /<Dial/);
+await assert.rejects(O.call('saveFleetPhoneSettings', { ownNumber: '09012 345678' }), /taxi number/);
 
 step('someone who rang in can be rung back before they have a contact card');
 await adminSet(`fleets/${f.fleetId}/phoneCalls/CAmiss`, { direction: 'in', from: '+447700900444', status: 'missed' });
@@ -309,9 +314,16 @@ assert.doesNotMatch(r.body, /<Play>/);
 let cc = await adminGet(`fleets/${f.fleetId}/phoneCalls/CC1`);
 assert.equal(cc.status, 'bot'); assert.equal(cc.bot.reason, 'busy');
 
-step('bot: "from home" picks the saved address; the AI sees the saved list and the time');
+step('bot: "from home" picks the saved address, but first asks for the house number or postcode; the AI sees only the label until then');
 ai.push(AI({ pickup_saved: 1, say: 'Lovely. And where are you going?' }));
 r = await botTurn('CC1', { SpeechResult: 'From home please' });
+assert.match(r.body, /house number or the postcode/);
+let early = aiAsked.pop().messages[1].content;
+assert.doesNotMatch(early, /Station Road/); assert.match(early, /1\. saved address \(street not shown\)/);
+cc = await adminGet(`fleets/${f.fleetId}/phoneCalls/CC1`);
+assert.equal(cc.bot.slots.pickup, undefined);
+ai.push(AI({ say: 'Lovely. And where are you going?' }));
+r = await botTurn('CC1', { SpeechResult: 'B97 4AA' });
 assert.match(r.body, /And where are you going\?/);
 const asked = aiAsked.pop();
 assert.equal(asked.path, '/client/v4/accounts/acct1/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast');

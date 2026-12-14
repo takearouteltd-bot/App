@@ -427,7 +427,8 @@ module.exports = (deps) => {
         // The passenger ended the trip early: for a moment it reads
         // cancelled, then chargeTripEndedEarly completes it at the fare so
         // far, and this payment is taken then (cardSwitchUpdates).
-        if (ride.endedEarly === true && ride.cancelledBy === "rider") {
+        if (ride.endedEarly === true &&
+            ["rider", "driver"].includes(ride.cancelledBy)) {
           return {ride, wait: true};
         }
         return {ride, undo: "trip cancelled"};
@@ -441,6 +442,20 @@ module.exports = (deps) => {
         "paymentSwitch.from": "cash",
         "paymentSwitch.sessionId": null, "paymentSwitch.linkToken": null,
       };
+      // The payment must cover the fare as it is now: a hold or payment
+      // made for an earlier, lower fare (before a destination change, say)
+      // is given back and the passenger asked again (audit 13 Dec 2026, M9).
+      const fareNow = pence(ride.fare && (ride.status === "completed" ?
+        (ride.fare.finalTotal !== undefined ? ride.fare.finalTotal :
+          ride.fare.total) : ride.fare.total));
+      if (!(fareNow > 0) || Number(pi.amount) < fareNow) {
+        if (mine) {
+          tx.update(ref, {"paymentSwitch.state": "failed",
+            "paymentSwitch.error": "The fare has gone up since. " +
+              "Please try again."});
+        }
+        return {ride, undo: "fare went up"};
+      }
       if (pi.status === "requires_capture") {
         if (ride.status === "completed") return {ride, captureNow: true};
         if (ride.status !== "ongoing") return {ride, undo: "trip not live"};
@@ -1095,7 +1110,8 @@ module.exports = (deps) => {
         // Ended early by the passenger reads cancelled for a moment, then
         // is completed at the fare so far: not a cancellation here.
         const endedEarly = before.status === "ongoing" &&
-          after.endedEarly === true && after.cancelledBy === "rider";
+          after.endedEarly === true &&
+          ["rider", "driver"].includes(after.cancelledBy);
         // A hold taken during the trip is charged (or released) by the
         // usual card code; the switch record just follows it.
         if (ps && ps.state === "held") {
