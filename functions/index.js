@@ -709,7 +709,9 @@ exports.createStripeCustomer = functions
         return {success: true, customerId: customer.id};
       } catch (error) {
         console.error("createStripeCustomer error:", error);
-        throw new functions.https.HttpsError("internal", error.message);
+        // Stripe's own wording stays in the log (audit 13 Dec 2026).
+        throw new functions.https.HttpsError("internal",
+            "We couldn't set up card payments just now. Please try again.");
       }
     });
 
@@ -732,7 +734,9 @@ exports.exchangePhoneAuthToken = functions.https.onCall(
       }
 
       try {
-        const decoded = await admin.auth().verifyIdToken(idToken);
+        // A signed-out or disabled account's token is refused even within
+        // its hour (audit 13 Dec 2026).
+        const decoded = await admin.auth().verifyIdToken(idToken, true);
 
         // Only allow this bridge for genuine phone sign-ins.
         const isPhoneUser =
@@ -792,7 +796,8 @@ exports.createSetupIntent = functions
         return {clientSecret: setupIntent.client_secret};
       } catch (error) {
         console.error("createSetupIntent error:", error);
-        throw new functions.https.HttpsError("internal", error.message);
+        throw new functions.https.HttpsError("internal",
+            "We couldn't add a card just now. Please try again.");
       }
     });
 
@@ -3290,7 +3295,8 @@ exports.detachPaymentMethod = functions
       } catch (error) {
         if (error instanceof functions.https.HttpsError) throw error;
         console.error("Stripe detach error:", error);
-        throw new functions.https.HttpsError("internal", error.message);
+        throw new functions.https.HttpsError("internal",
+            "We couldn't remove that card just now. Please try again.");
       }
     });
 
