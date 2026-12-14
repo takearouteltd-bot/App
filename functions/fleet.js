@@ -97,6 +97,7 @@
 ====================================== */
 
 const {feeBlocked} = require("./platformFee");
+const {staffLogin} = require("./staffLogins");
 /* The app's Google Maps key (App/config/maps.js). It ships inside the app,
    so it is not a secret; Google restricts it to the Routes, Places and
    Geocoding services. */
@@ -1359,12 +1360,11 @@ module.exports = (deps) => {
           "Enter the fleet's monthly price.");
     }
 
-    let user;
-    try {
-      user = await admin.auth().getUserByEmail(email);
-    } catch (error) {
-      user = await admin.auth().createUser({email, displayName: ownerName});
-    }
+    // An existing account only if it was a fleet login before (a closed
+    // fleet's owner, a removed operator): never a passenger's or driver's.
+    const {user, newLogin} = await staffLogin({admin, HttpsError}, email,
+        ownerName, async (u) =>
+          (await db.collection("fleetManagers").doc(u.uid).get()).exists);
     const existing = await db.collection("fleetManagers").doc(user.uid).get();
     if (existing.exists && existing.data().isActive === true) {
       throw new HttpsError("already-exists",
@@ -1407,8 +1407,10 @@ module.exports = (deps) => {
     });
     await batch.commit();
 
-    const link = await admin.auth().generatePasswordResetLink(email)
-        .catch(() => null);
+    // A set-password link only for a login made just now: never one that
+    // opens an account someone already uses.
+    const link = newLogin ? await admin.auth()
+        .generatePasswordResetLink(email).catch(() => null) : null;
     return {fleetId: fleetRef.id, joinCode, passwordLink: link};
   });
 
@@ -1458,12 +1460,12 @@ module.exports = (deps) => {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
       throw new HttpsError("invalid-argument", "Enter their email address.");
     }
-    let user;
-    try {
-      user = await admin.auth().getUserByEmail(email);
-    } catch (error) {
-      user = await admin.auth().createUser({email, displayName: name});
-    }
+    // An existing account only if it is already this fleet's staff login.
+    const {user, newLogin} = await staffLogin({admin, HttpsError}, email,
+        name, async (u) => {
+          const m = await db.collection("fleetManagers").doc(u.uid).get();
+          return m.exists && m.data().fleetId === me.fleetId;
+        });
     const [mgr, adm] = await Promise.all([
       db.collection("fleetManagers").doc(user.uid).get(),
       db.collection("admins").doc(user.uid).get(),
@@ -1478,8 +1480,8 @@ module.exports = (deps) => {
       name, email, isActive: true,
       createdAt: FieldValue.serverTimestamp(), createdBy: me.uid,
     });
-    const link = await admin.auth().generatePasswordResetLink(email)
-        .catch(() => null);
+    const link = newLogin ? await admin.auth()
+        .generatePasswordResetLink(email).catch(() => null) : null;
     return {uid: user.uid, passwordLink: link};
   });
 
@@ -1591,6 +1593,12 @@ module.exports = (deps) => {
           `${driver.removedFromFleetName || "Your fleet"} removed you and ` +
           "only they can reinstate this account. To drive with your own " +
           "car for another fleet, delete this account and register again.");
+    }
+    // Any other suspension (TakeARoute's): joining a fleet must not be a way
+    // round it (audit 13 Dec 2026, H3).
+    if (driver && driver.blocked === true) {
+      throw new HttpsError("failed-precondition",
+          "This driver account is suspended. Please contact TakeARoute.");
     }
   }
 
@@ -1828,8 +1836,11 @@ module.exports = (deps) => {
     await db.runTransaction(async (tx) => {
       const snap = await tx.get(driverRef);
       const driver = snap.exists ? snap.data() : null;
+      // Only a suspension this fleet made itself: never one by TakeARoute
+      // (audit 13 Dec 2026, H3).
       if (!driver || driver.blockedKind !== "fleet_removed" ||
-          driver.removedFromFleetId !== me.fleetId || !driver.blocked) {
+          driver.removedFromFleetId !== me.fleetId || !driver.blocked ||
+          driver.blockedByFleet !== me.fleetId) {
         throw new HttpsError("not-found",
             "This driver is not waiting to be reinstated by you.");
       }
@@ -2034,7 +2045,16 @@ module.exports = (deps) => {
       // Their passenger account is untouched.
       const suspendNow = type === "company";
       const fleetName = driver.fleetName || "the fleet";
-      const blockFields = suspendNow ? {
+      // Suspended by TakeARoute already: that suspension stays as it is, so
+      // the fleet can never lift it by reinstating them (audit 13 Dec 2026,
+      // H3). Only the record of who removed them is added.
+      const takeARouteBlock = driver.blocked === true &&
+        driver.blockedByFleet !== fleetId;
+      const blockFields = suspendNow && takeARouteBlock ? {
+        removedFromFleetId: fleetId,
+        removedFromFleetName: fleetName,
+        status: "offline",
+      } : suspendNow ? {
         blocked: true,
         blockedReason: opts.closing ? `${fleetName} has closed` :
           `Removed from ${fleetName}`,
@@ -4179,7 +4199,23 @@ module.exports = (deps) => {
   out.saveDriverContact = functions.https.onCall(async (data, context) => {
     const d = data || {};
     const driverId = text(d.driverId, 128);
-    const {isAdmin, by} = await contactAccess(context, driverId);
+    const {isAdmin, by, driver} = await contactAccess(context, driverId);
+    // Only a real driver's sign-in: never an admin's or fleet staff's,
+    // whose email or phone this would move to someone else's (an admin
+    // could make a driver record for any account and so take over a super
+    // admin; audit 13 Dec 2026, M1).
+    const [asAdmin, asStaff] = await Promise.all([
+      db.collection("admins").doc(driverId).get(),
+      db.collection("fleetManagers").doc(driverId).get(),
+    ]);
+    if (asAdmin.exists || asStaff.exists) {
+      throw new HttpsError("failed-precondition",
+          "This account is a staff login. Change it on the staff page.");
+    }
+    if (driver.onboardingComplete !== true) {
+      throw new HttpsError("failed-precondition",
+          "This driver hasn't finished applying yet.");
+    }
     const update = {};
     const userUpdate = {};
     if (d.phone !== undefined) {

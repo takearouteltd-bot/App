@@ -438,7 +438,10 @@ test('privacy: private fields cannot be written onto the public driver record', 
 });
 test('privacy: a driver files private details while applying, then only their emergency contact', async () => {
   await assertSucceeds(setDoc(doc(as('draft'), 'driverPrivate/draft'), { nin: 'AB123456C', dob: '01/01/1990' }, { merge: true }));
-  await assertSucceeds(setDoc(doc(as('draft'), 'driverFiles/draft'), { motUrl: 'https://x/m', rightToWorkShareCode: 'W9' }, { merge: true }));
+  await assertSucceeds(setDoc(doc(as('draft'), 'driverFiles/draft'), { motUrl: 'https://firebasestorage.googleapis.com/v0/b/takearoute-719df.firebasestorage.app/o/drivers%2Fdraft%2Fmot.jpg?alt=media&token=t', rightToWorkShareCode: 'W9' }, { merge: true }));
+  // Audit 13 Dec 2026, M11: a link anywhere else, or to another driver's files, is refused.
+  await assertFails(setDoc(doc(as('draft'), 'driverFiles/draft'), { insuranceUrl: 'https://x/m' }, { merge: true }));
+  await assertFails(setDoc(doc(as('draft'), 'driverFiles/draft'), { insuranceUrl: 'https://firebasestorage.googleapis.com/v0/b/takearoute-719df.firebasestorage.app/o/drivers%2Fpriv%2Fmot.jpg' }, { merge: true }));
   await assertSucceeds(setDoc(doc(as('newbie'), 'driverPrivate/newbie'), { nin: 'AB123456C' }));
   await assertFails(setDoc(doc(as('draft'), 'driverPrivate/draft'), { payoutAccountId: 'acct_evil' }, { merge: true }));
   await assertFails(updateDoc(doc(as('priv'), 'driverPrivate/priv'), { accountDetails: { sortCode: '999999', accountNumber: '99999999' } }));

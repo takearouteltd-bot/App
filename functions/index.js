@@ -2302,6 +2302,13 @@ exports.requestDriverPayout = functions
           const wallet = walletSnap.data();
           const driver = Object.assign({}, driverSnap.data(),
               secretSnap.exists ? secretSnap.data() : {});
+          // Only an approved driver is paid out (audit 13 Dec 2026, H5). A
+          // suspended one can still ask, but an admin always checks it
+          // (never paid automatically, below).
+          if (driverSnap.data().approved !== true) {
+            throw new functions.https.HttpsError("failed-precondition",
+                "Payouts start once your application is approved.");
+          }
 
           // Check sufficient balance
           if (wallet.availableBalance < requestedAmount) {
@@ -2357,7 +2364,8 @@ exports.requestDriverPayout = functions
 
           return {payoutId: payoutId, amount:
         requestedAmount, status: "pending_admin",
-          autoPayout: driver.autoPayout === true, driver};
+          autoPayout: driver.autoPayout === true && driver.blocked !== true,
+          driver};
         });
 
         console.log("New payout request:", result.payoutId,

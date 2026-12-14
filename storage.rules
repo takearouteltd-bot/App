@@ -12,10 +12,14 @@ service firebase.storage {
         firestore.get(/databases/(default)/documents/admins/$(request.auth.uid)).data.isActive == true;
     }
 
+    /* Photos and PDFs only, the types the app uploads (helpers/uploadPicker.js).
+       Not any image/*: an SVG can carry script, and these files are opened
+       from the admin dashboard (audit 13 Dec 2026). */
     function sensibleFile() {
       return request.resource.size < 10 * 1024 * 1024 &&
-        (request.resource.contentType.matches('image/.*') ||
-         request.resource.contentType == 'application/pdf');
+        request.resource.contentType in ['image/jpeg', 'image/png',
+          'image/heic', 'image/heif', 'image/webp', 'image/gif',
+          'application/pdf'];
     }
 
     /* Only the owner and admins can read or list these files. Photos and
