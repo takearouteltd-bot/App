@@ -734,9 +734,7 @@ module.exports = (deps) => {
           throw new HttpsError("invalid-argument", "Missing trip.");
         }
         const ref = db.collection("rides").doc(rideId);
-        const done = await db.runTransaction(async (tx) => {
-          const snap = await tx.get(ref);
-          const ride = snap.exists ? snap.data() : null;
+        const stillOpen = (ride) => {
           if (!ride || ride.driverId !== uid) {
             return {why: "This is not your trip.", code: "permission-denied"};
           }
@@ -750,6 +748,61 @@ module.exports = (deps) => {
           if (Date.now() > (toMillis(dc.expiresAt) || 0) + GRACE_MS) {
             return {why: "Too late: the time to answer ran out."};
           }
+          return null;
+        };
+        // On a card trip the card must cover the new price before the
+        // change is made: a refused card used to leave the driver chasing
+        // the difference in cash (audit 13 Dec 2026, M10).
+        let held = {how: "none"};
+        if (accept) {
+          const first = await ref.get();
+          const ride0 = first.exists ? first.data() : null;
+          const bad = stillOpen(ride0);
+          if (bad) {
+            throw new HttpsError(bad.code || "failed-precondition", bad.why);
+          }
+          const dc0 = ride0.destinationChange;
+          held = await raiseHold(rideId, Object.assign({}, ride0,
+              {fare: dc0.fare}), dc0.newTotal, `dc${n}`);
+          if (held.how === "cash") {
+            const closed = await db.runTransaction(async (tx) => {
+              const snap = await tx.get(ref);
+              const ride = snap.exists ? snap.data() : null;
+              if (stillOpen(ride)) return null;
+              const dc = ride.destinationChange;
+              tx.update(ref, {
+                "destinationChange.state": "declined",
+                "destinationChange.declinedBecause": "card",
+                "destinationChange.answeredAt": FieldValue.serverTimestamp(),
+                "destinationChanges":
+                  FieldValue.arrayUnion(historyEntry(dc, "declined")),
+              });
+              return {ride, dc};
+            });
+            if (closed && closed.ride.riderId) {
+              const from = closed.dc.from && closed.dc.from.address ?
+                closed.dc.from.address.split(",")[0] : "your destination";
+              await sendPush([closed.ride.riderId], {
+                channelId: "trip-updates",
+                data: {type: "trip", rideId},
+                title: "Destination not changed",
+                body: "Your card did not cover the new price, so your " +
+                  `trip continues to ${from}.`,
+              }).catch(() => null);
+            }
+            console.log("Destination change: card refused", rideId, n);
+            return {outcome: "declined", reason: "card",
+              message: "The passenger's card did not cover the new price, " +
+                "so the destination stays the same.",
+              newTotal: dc0.newTotal, cashExtraDue: 0, to: dc0.from};
+          }
+        }
+        const done = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          const ride = snap.exists ? snap.data() : null;
+          const bad = stillOpen(ride);
+          if (bad) return bad;
+          const dc = ride.destinationChange;
           if (!accept) {
             tx.update(ref, {
               "destinationChange.state": "declined",
@@ -788,6 +841,11 @@ module.exports = (deps) => {
           return {ride, dc, outcome: "accepted"};
         });
         if (done.why) {
+          // The change did not go through: a second hold taken for it goes.
+          if (held.how === "extra_hold" && held.hold) {
+            await stripe.paymentIntents.cancel(held.hold.id)
+                .catch(() => null);
+          }
           throw new HttpsError(done.code || "failed-precondition", done.why);
         }
         const {ride, dc, outcome} = done;
@@ -795,7 +853,7 @@ module.exports = (deps) => {
         let cash = 0;
         if (outcome === "accepted") {
           const now = Object.assign({}, ride, {fare: dc.fare});
-          const res = await raiseHold(rideId, now, dc.newTotal, `dc${n}`);
+          const res = held;
           const saved = await saveHold(rideId, now, res,
               res.how === "none" ? {} : {"destinationChange.hold":
                 {how: res.how, cashExtraDue: res.cashExtraDue || 0}});
@@ -947,6 +1005,13 @@ module.exports = (deps) => {
     }
   }
 
+  /**
+   * Prices the miles past the drop-off of an extended trip, capped, and
+   * asks the passenger or the office (see the notes above).
+   * @param {string} rideId Ride.
+   * @param {Object} ride Ride data.
+   * @return {Promise<Object>} {fare}
+   */
   async function settleExtendedTrip(rideId, ride) {
     if (ride.extendedTrip) return {fare: ride.fare};
     if (!ride.reachedDropoffAt || ride.endedEarlyBy ||

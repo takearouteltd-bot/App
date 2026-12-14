@@ -566,17 +566,21 @@ function cancellationFee(before, after) {
 }
 
 /**
- * True for the update where a passenger ends a trip that is under way. That
- * ride is not left cancelled: chargeTripEndedEarly completes it at the fare
- * so far, so cancelRidePayment and the cancel push leave it alone.
+ * True for the update where the passenger, or the driver ("Cancel trip"),
+ * ends a trip that is under way. That ride is not left cancelled:
+ * chargeTripEndedEarly completes it at the fare so far, so cancelRidePayment
+ * and the cancel push leave it alone. A driver's "Cancel trip" used to
+ * leave it cancelled, so a cash fare taken that way paid no platform fee or
+ * fleet commission (audit 13 Dec 2026, M5).
  * @param {Object} before Ride before the update.
  * @param {Object} after Ride after the update.
- * @return {boolean} Whether this is a passenger ending the trip early.
+ * @return {boolean} Whether this is a trip ended early.
  */
 function passengerEndedEarly(before, after) {
   return before.status === "ongoing" &&
     ["cancelled", "canceled"].includes(after.status) &&
-    after.endedEarly === true && after.cancelledBy === "rider";
+    after.endedEarly === true &&
+    ["rider", "driver"].includes(after.cancelledBy);
 }
 
 /**
@@ -1674,9 +1678,11 @@ exports.chargeTripEndedEarly = functions
         const cfg = await loadAppConfig();
         const fare = endedEarlyFare(after, endPoint, cfg.fares.minimumFare,
             toMillis(after.cancelledAt) || Date.now());
+        const byDriver = after.cancelledBy === "driver";
         // Settings > Fares > "Passenger ends the trip early": the whole
         // agreed fare is due (percent still records how far they got).
-        const fullFare = Number(cfg.fares.earlyEndFullFare) > 0;
+        // Not when the driver ended it.
+        const fullFare = !byDriver && Number(cfg.fares.earlyEndFullFare) > 0;
         if (fullFare) fare.total = fare.fullTotal;
         // FV, as admin.firestore.FieldValue is missing in the emulator.
         const FieldValue = FV;
@@ -1685,7 +1691,7 @@ exports.chargeTripEndedEarly = functions
           "status": "completed",
           "completedAt": FieldValue.serverTimestamp(),
           "expiresAt": FieldValue.serverTimestamp(),
-          "endedEarlyBy": "rider",
+          "endedEarlyBy": byDriver ? "driver" : "rider",
           "completedAwayFromDropoff": true,
           "endedAtLocation": endPoint && endPoint.latitude ?
             {latitude: endPoint.latitude, longitude: endPoint.longitude} :
@@ -1697,7 +1703,17 @@ exports.chargeTripEndedEarly = functions
           "cancelledAt": FieldValue.delete(),
         });
 
-        if (after.driverId) {
+        if (byDriver && after.riderId) {
+          const amount = emailMoney(fare.total, rideCurrency(after));
+          await sendPush([after.riderId], {
+            channelId: "trip-updates",
+            data: {type: "trip", rideId},
+            title: "Your driver ended the trip early",
+            body: after.paymentMethod === "cash" ?
+              `You pay the fare so far: ${amount}.` :
+              `You pay the fare so far: ${amount}, charged to your card.`,
+          }).catch(() => null);
+        } else if (after.driverId) {
           const amount = emailMoney(fare.total, rideCurrency(after));
           await sendPush([after.driverId], {
             channelId: "trip-updates",
@@ -2105,8 +2121,11 @@ exports.creditDriverWalletOnRideCompletion = functions.firestore
  */
 function promoTopUpAmount(ride) {
   const fare = ride.fare || {};
-  // An agreed (offered) price is what was charged; no promo applies to it.
-  if (!fare.promoCode || fare.agreedPrice != null) return 0;
+  // An agreed (offered) price is what was charged; no promo applies to it,
+  // nor to a bidding ride, whose price is the passenger's own offer.
+  if (!fare.promoCode || fare.agreedPrice != null || ride.bidding === true) {
+    return 0;
+  }
   // Only a booking the server priced (checkAppFare wrote the discount), and
   // never a driver's own booking: TakeARoute pays this money itself.
   if (ride.pricing !== "checked" || !ride.priceCheck ||
@@ -4464,7 +4483,12 @@ async function checkAppFare(rideId, ride) {
   // price; they are checked against that sum until passengers update,
   // rather than having their bookings refused.
   const mileApp = Array.isArray(ride.fare && ride.fare.mileRates);
-  const fare = chargesStops ?
+  // Once every live app prices this way (config/app pricing.oldAppPrices
+  // set to 0), only the current formula is accepted: the old ones let an
+  // altered app pick whichever of the four was cheapest (audit 13 Dec 2026,
+  // M8). Until then, older apps keep booking.
+  const oldApps = numSetting(raw.pricing, "oldAppPrices", 1) !== 0;
+  const fare = !oldApps ? priced.fare : chargesStops ?
     (mileApp ? priced.fare : priced.fareLegacy) :
     (mileApp ? priced.fareNoStopCharge : priced.fareLegacyNoStopCharge);
   // A discount only counts with a promo code (checked below). Without
@@ -4478,8 +4502,9 @@ async function checkAppFare(rideId, ride) {
   const price = Number(ride.bidding === true ? ride.offeredFare :
     ride.fare && ride.fare.total);
   // Room for an app that loaded the settings a little earlier, or a route
-  // Google worked out slightly differently a moment ago.
-  const floor = Math.round((lowest * 0.9 - 0.5) * 100) / 100;
+  // Google worked out slightly differently a moment ago: 5% and 25p (was
+  // 10% and 50p; audit 13 Dec 2026, M8).
+  const floor = Math.round((lowest * 0.95 - 0.25) * 100) / 100;
   const check = {
     expectedTotal: Math.round(expected * 100) / 100,
     distanceKm: Math.round(priced.distanceKm * 100) / 100,
@@ -4518,6 +4543,10 @@ async function checkAppFare(rideId, ride) {
     ...(code ? {} : live),
     "priceCheck": check,
     "fareEstimate": price,
+    // A bidding ride is charged its offer: the fare follows it, so a
+    // booking with a small fare.total and a large offer is charged the
+    // offer the driver saw (audit 13 Dec 2026, H9).
+    ...(ride.bidding === true ? {"fare.total": price} : {}),
     "fare.discountAmount": discountAmount,
     "fare.vatPercent": check.vatPercent,
     "currency": cfg.currency,

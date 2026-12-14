@@ -64,7 +64,10 @@ function judgeArrival(ride, driver, limitM, distanceKm, now) {
  * @return {boolean}
  */
 function arrivalUnconfirmed(ride) {
-  return Boolean(ride && ride.arrivalCheck && ride.arrivalCheck.ok === false);
+  return Boolean(ride && ride.arrivalCheck && ride.arrivalCheck.ok === false &&
+    // A check made for an earlier driver says nothing about this one.
+    (!ride.arrivalCheck.driverId ||
+      ride.arrivalCheck.driverId === ride.driverId));
 }
 
 module.exports = ({functions, db, loadAppConfig, distanceKm}) => {
@@ -74,8 +77,17 @@ module.exports = ({functions, db, loadAppConfig, distanceKm}) => {
       .onUpdate(async (change) => {
         const before = change.before.data() || {};
         const after = change.after.data() || {};
+        // Back out to other drivers: the last driver's check goes with them
+        // (audit 13 Dec 2026), so the next driver's arrival is checked.
+        if (["searching", "dispatching"].includes(after.status) &&
+            after.arrivalCheck) {
+          await change.after.ref.update({arrivalCheck: FieldValue.delete()})
+              .catch(() => null);
+          return null;
+        }
         if (before.status === "arrived" || after.status !== "arrived" ||
-            after.arrivalCheck || !after.driverId) {
+            !after.driverId || (after.arrivalCheck &&
+              after.arrivalCheck.driverId === after.driverId)) {
           return null;
         }
         const [cfg, driverSnap] = await Promise.all([
@@ -88,7 +100,8 @@ module.exports = ({functions, db, loadAppConfig, distanceKm}) => {
         const check = judgeArrival(after, driverSnap.data() || {}, limitM,
             distanceKm, Date.now());
         await change.after.ref.update({
-          arrivalCheck: {...check, checkedAt: FieldValue.serverTimestamp()},
+          arrivalCheck: {...check, driverId: after.driverId,
+            checkedAt: FieldValue.serverTimestamp()},
         });
         if (!check.ok) {
           console.warn("Arrival not confirmed", change.after.id,

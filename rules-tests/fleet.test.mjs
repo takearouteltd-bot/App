@@ -176,6 +176,26 @@ test('female-only job needs a verified female driver', async () => {
   await assertFails(updateDoc(doc(as('dind'), 'rides/fem'), claim('dind')));
   await assertSucceeds(updateDoc(doc(as('dfem'), 'rides/fem'), claim('dfem')));
 });
+test('audit 13 Dec 2026, M7: taking a job checks online, free, membership, documents and cash blocks', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    for (const id of ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7']) await setDoc(doc(db, `rides/${id}`), searching());
+    await setDoc(doc(db, 'rides/mcash'), searching({ paymentMethod: 'cash' }));
+    await setDoc(doc(db, 'drivers/moff'), driver(null, { status: 'offline' }));
+    await setDoc(doc(db, 'drivers/mbusy'), driver(null, { isOnRide: true }));
+    await setDoc(doc(db, 'drivers/msub'), driver(null, { subscription: { status: 'suspended' } }));
+    await setDoc(doc(db, 'drivers/mdoc'), driver(null, { documentExpiry: { insurance: '2020-01-01', mot: '2099-01-01' } }));
+    await setDoc(doc(db, 'drivers/mdebt'), driver(null, { feeDebt: { blocked: true } }));
+    await setDoc(doc(db, 'drivers/mok'), driver(null, { documentExpiry: { insurance: '2099-01-01' }, subscription: { status: 'active' } }));
+  });
+  await assertFails(updateDoc(doc(as('moff'), 'rides/m1'), claim('moff')));
+  await assertFails(updateDoc(doc(as('mbusy'), 'rides/m2'), claim('mbusy')));
+  await assertFails(updateDoc(doc(as('msub'), 'rides/m3'), claim('msub')));
+  await assertFails(updateDoc(doc(as('mdoc'), 'rides/m4'), claim('mdoc')));
+  await assertFails(updateDoc(doc(as('mdebt'), 'rides/mcash'), claim('mdebt')));
+  await assertSucceeds(updateDoc(doc(as('mdebt'), 'rides/m5'), claim('mdebt')));
+  await assertSucceeds(updateDoc(doc(as('mok'), 'rides/m6'), claim('mok')));
+});
 test('driver the passenger blocked cannot take their job', async () => {
   await env.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'rides/blk'), searching({ blockedDriverIds: ['dind'] }));

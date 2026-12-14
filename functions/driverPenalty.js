@@ -12,6 +12,7 @@
 ====================================== */
 
 const LOCATION_FRESH_MS = 5 * 60 * 1000;
+const {arrivalUnconfirmed} = require("./arrivalCheck");
 
 const toMs = (value) => (value && value.toMillis ? value.toMillis() : 0);
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -25,10 +26,42 @@ const round2 = (n) => Math.round(n * 100) / 100;
  * @return {boolean} True for a driver's own cancel.
  */
 function isDriverCancel(before, after) {
-  return ["accepted", "arrived"].includes(before.status) &&
-    ["searching", "dispatching"].includes(after.status) &&
-    Boolean(before.driverId) && !after.driverId &&
-    toMs(before.serverReleasedAt) === toMs(after.serverReleasedAt);
+  if (!["accepted", "arrived"].includes(before.status) || !before.driverId ||
+      toMs(before.serverReleasedAt) !== toMs(after.serverReleasedAt)) {
+    return false;
+  }
+  // Gave the job back.
+  if (["searching", "dispatching"].includes(after.status) &&
+      !after.driverId) {
+    return true;
+  }
+  // Cancelled it outright: counts the same (audit 13 Dec 2026, M4), except
+  // a no-show the driver waited out at the pickup.
+  return ["cancelled", "canceled"].includes(after.status) &&
+    after.cancelledBy === "driver" && !waitedOutNoShow(before, after);
+}
+
+/**
+ * A no-show the driver reported after arriving (shown to be at the pickup,
+ * arrivalCheck.js) and waiting the dashboard's no-show time, from the
+ * booked time for a ride booked ahead.
+ * @param {Object} before Ride before.
+ * @param {Object} after Ride after.
+ * @return {boolean}
+ */
+function waitedOutNoShow(before, after) {
+  if (after.cancelReason !== "passenger_no_show" ||
+      before.status !== "arrived" || arrivalUnconfirmed(after)) {
+    return false;
+  }
+  const arrived = toMs(after.arrivedAt);
+  if (!arrived) return false;
+  const policy = after.cancellationPolicy || {};
+  const setMin = Number(policy.noShowWaitMinutes);
+  const waitMs = (Number.isFinite(setMin) && setMin >= 0 ? setMin : 5) * 60000;
+  const booked = after.bookedAhead ? toMs(after.pickupAt) : 0;
+  const cancelled = toMs(after.cancelledAt) || Date.now();
+  return cancelled - Math.max(arrived, booked) >= waitMs;
 }
 
 /**
@@ -50,16 +83,17 @@ function penaltyDecision(settings, km) {
   if (type === "none") return none("off");
   if (type === "money" && !(amount > 0)) return none("not_set");
   if (type === "time" && !(minutes > 0)) return none("not_set");
-  if (radius > 0) {
-    if (km === null) return none("location_unknown");
-    if (km > radius) return none("outside_radius");
-  }
+  // Where the driver was unknown (no fresh position): counted as near the
+  // pickup, or switching the phone's location off would avoid every
+  // penalty (audit 13 Dec 2026).
+  if (radius > 0 && km !== null && km > radius) return none("outside_radius");
   return {
     applied: true,
     type,
     amount: type === "money" ? amount : null,
     minutes: type === "time" ? minutes : null,
-    reason: radius > 0 ? "within_radius" : "every_cancel",
+    reason: radius > 0 ? (km === null ? "location_unknown" :
+      "within_radius") : "every_cancel",
   };
 }
 

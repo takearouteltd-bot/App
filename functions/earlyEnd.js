@@ -68,7 +68,9 @@ function endedEarlyFare(ride, endPoint, minimumFare, now = Date.now(),
   const way = [point(ride.pickupLocation), ...stops,
     point(ride.dropoffLocation)];
   const legs = [];
-  for (let i = 1; i < way.length; i++) legs.push(distanceKm(way[i - 1], way[i]));
+  for (let i = 1; i < way.length; i++) {
+    legs.push(distanceKm(way[i - 1], way[i]));
+  }
   const whole = legs.reduce((a, b) => a + b, 0);
   const done = Math.min(stops.length,
       Math.max(0, Math.floor(Number(ride.stopsCompleted) || 0)));

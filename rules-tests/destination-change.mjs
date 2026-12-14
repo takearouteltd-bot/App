@@ -304,31 +304,30 @@ assert.deepEqual(caps1.map((c) => c.amount).sort((a, b) => a - b), [extraHold.am
 assert.equal(stripeCalls.filter((c) => c.op === 'create' && c.type === 'extra_charge').length, 0);
 step('completed at the new place: the first hold and the second hold are captured in full, nothing charged on its own');
 
-/* ------------------------------ the card won't cover it: cash ------------------------------ */
+/* ------------------------------ the card won't cover it ------------------------------ */
+// Audit 13 Dec 2026, M10: the hold comes first; a refused card means no change.
 const t2 = await seedTrip({}, { amount: Math.round(BOOKED * 100), pm: 'pm_decline' });
 const a2 = await R.call('requestDestinationChange', { rideId: t2.id, destination: N, confirm: true, quotedTotal: NEW });
 assert.equal(a2.requested, true);
 const ans2 = await DR.call('answerDestinationChange', { rideId: t2.id, n: 1, accept: true });
-const due = r2(NEW - BOOKED);
-assert.equal(ans2.cashExtraDue, due);
+assert.equal(ans2.outcome, 'declined'); assert.equal(ans2.reason, 'card');
 ride = await get(`rides/${t2.id}`);
-assert.equal(ride.cashExtraDue, due);
-assert.equal(ride.holdRaise.how, 'cash');
-assert.equal(ride.fare.total, NEW);
+assert.equal(ride.destinationChange.state, 'declined');
+assert.equal(ride.destinationChange.declinedBecause, 'card');
+assert.equal(ride.fare.total, BOOKED);
+assert.equal(ride.dropoffLocation.address, D.address);
+assert.equal(ride.cashExtraDue, undefined);
 assert.equal(ride.extraHolds, undefined);
-step(`second hold refused: the change still goes ahead and the driver collects £${due} extra in cash (cashExtraDue)`);
+step('second hold refused: the change is not made, the trip continues to the old drop-off at the booked fare');
 
-await carAt(N, t2.id);
+await carAt(D, t2.id);
 await complete(t2.id);
 ride = await until(async () => { const r = await get(`rides/${t2.id}`); return r.paymentStatus === 'captured' && r; }, 'the capture of trip 2');
 const cap2 = stripeCalls.filter((c) => c.op === 'capture' && c.id === t2.piId);
 assert.equal(cap2.length, 1);
 assert.equal(cap2[0].amount, Math.round(BOOKED * 100));
-assert.equal(ride.fare.finalTotal, NEW);
-assert.equal(ride.fare.cashExtra, due);
-assert.equal(ride.fare.cardTotal, BOOKED);
-assert.equal(ride.extraChargeFailed, false);
-step('completed: the card is charged only what was held, the rest recorded as cash (fare.cashExtra, fare.cardTotal)');
+assert.equal(ride.fare.cashExtra, undefined);
+step('completed: the card is charged the booked fare');
 
 /* ------------------------------ old position ------------------------------ */
 const t3 = await seedTrip();
