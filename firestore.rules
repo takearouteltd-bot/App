@@ -307,7 +307,7 @@ service cloud.firestore {
       return ["autoPayout", "rating", "ratingCount", "subscriptionBeforeFleet",
         "subscriptionBeforeGrant", "subscriptionBeforeOff", "feeDebt",
         "blockedKind", "removedFromFleetId", "removedFromFleetName",
-        "unblockedAt", "unblockedBy", "onboardingStatus", "rejectionReason",
+        "unblockedAt", "unblockedBy", "rejectionReason",
         "documentExpiry", "documentExpiryDetected", "workLog", "restUntil",
         "restStartedAt", "restDue", "cancelBlockedUntil", "lastFleetId",
         "fleetLeftAt", "fleetLeftBy", "fleetJoinedAt"];
@@ -316,6 +316,9 @@ service cloud.firestore {
     function driverGrantsNothing(data) {
       return !data.keys().hasAny(driverSensitiveFieldNames()) &&
         !data.keys().hasAny(driverServerFieldNames()) &&
+        /* Handing in the application sets "pending" (FinalReviewScreen);
+           the outcome is an admin's. */
+        data.get("onboardingStatus", "pending") == "pending" &&
         /* A new record starts offline: going online is checked on update. */
         !(data.get("status", "offline") in ["online", "on_ride"]) &&
         data.get("approved", false) == false &&
@@ -350,6 +353,8 @@ service cloud.firestore {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       return !changed.hasAny(driverSensitiveFieldNames()) &&
         !changed.hasAny(driverServerFieldNames()) &&
+        (!changed.hasAny(["onboardingStatus"]) ||
+          request.resource.data.onboardingStatus == "pending") &&
         /* Handing in the application is one-way, so a driver cannot switch
            it off to edit protected details and switch it back on. */
         (!changed.hasAny(["onboardingComplete"]) ||

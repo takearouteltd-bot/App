@@ -88,6 +88,13 @@ const GRACE_MS = 700;
 const REACHED_KM = 0.25;
 // Completed further than this past the drop-off: an extended trip.
 const EXTENDED_KM = 0.5;
+// Extra miles (audit 13 Dec 2026, H7): the most added to a fare, the
+// smaller of these; the car's position must be this fresh; and the route
+// recorded on the trip must have been near where the car ended.
+const EXTENDED_MAX_EXTRA = 20;
+const EXTENDED_MAX_SHARE = 0.5;
+const EXTENDED_MAX_AGE_MS = 5 * 60 * 1000;
+const EXTENDED_TRAIL_KM = 1;
 // A new destination this close to the booked one is no change.
 const SAME_PLACE_KM = 0.05;
 // The car moves between the quote and the confirm, so the price may too.
@@ -918,6 +925,28 @@ module.exports = (deps) => {
    *     extended, so it is not also treated as ended early; null when it
    *     isn't one.
    */
+  /**
+   * Whether the route recorded during the trip (rides/{id}/trail, written by
+   * the server from the driver's positions; routeTrail.js) came near a
+   * point.
+   * @param {string} rideId Ride id.
+   * @param {Object} point {latitude, longitude}.
+   * @return {Promise<boolean>}
+   */
+  async function trailReaches(rideId, point) {
+    try {
+      const snap = await db.collection("rides").doc(rideId)
+          .collection("trail").where("leg", "==", "trip").get();
+      return snap.docs.some((d) => (d.data().points || []).some((p) =>
+        p && p.s === "o" && Number.isFinite(Number(p.lat)) &&
+        distanceKm({latitude: Number(p.lat), longitude: Number(p.lng)},
+            point) <= EXTENDED_TRAIL_KM));
+    } catch (error) {
+      console.error("Extended trip route check", rideId, error.message);
+      return false;
+    }
+  }
+
   async function settleExtendedTrip(rideId, ride) {
     if (ride.extendedTrip) return {fare: ride.fare};
     if (!ride.reachedDropoffAt || ride.endedEarlyBy ||
@@ -928,11 +957,13 @@ module.exports = (deps) => {
     const cfg = await loadAppConfig();
     if (cfg.extendedTrips.enabled !== 1) return null;
     const car = await carPosition(ride.driverId);
-    if (!car) return null;
+    // An old position says nothing about where the trip ended.
+    if (!car || !(car.ageMs <= EXTENDED_MAX_AGE_MS)) return null;
     const pastKm = distanceKm(car.point, ride.dropoffLocation);
     if (!(pastKm > EXTENDED_KM)) return null;
 
-    const price = await priceExtension(ride, car.point);
+    const [price, onRoute] = await Promise.all([
+      priceExtension(ride, car.point), trailReaches(rideId, car.point)]);
     const ref = db.collection("rides").doc(rideId);
     const hours = cfg.extendedTrips.approveHours;
     const applied = await db.runTransaction(async (tx) => {
@@ -945,11 +976,15 @@ module.exports = (deps) => {
         return null;
       }
       const previous = r2(fresh.fare && fresh.fare.total);
-      const extra = r2(price.total - previous);
+      const uncapped = r2(price.total - previous);
+      if (!(uncapped > 0)) return null;
+      const extra = r2(Math.min(uncapped, EXTENDED_MAX_EXTRA,
+          previous * EXTENDED_MAX_SHARE));
       if (!(extra > 0)) return null;
       // A passenger with the app is asked; a taxi firm's phone customer
-      // can't be, so the office decides.
-      const asks = Boolean(fresh.riderId);
+      // can't be, so the office decides. So does the office when the
+      // recorded route never went near where the car ended.
+      const asks = Boolean(fresh.riderId) && onRoute;
       const decideBy = Timestamp.fromMillis(Date.now() + hours * 3600 * 1000);
       const extendedTrip = {
         state: asks ? "pending" : "office",
@@ -957,7 +992,10 @@ module.exports = (deps) => {
         extraKm: price.extraKm,
         pastDropoffKm: r2(pastKm),
         previousFare: previous,
-        newFare: price.total,
+        newFare: r2(previous + extra),
+        uncappedExtra: uncapped,
+        capped: extra < uncapped,
+        routeChecked: onRoute,
         endPoint: car.point,
         positionAgeSeconds: Number.isFinite(car.ageMs) ?
           Math.round(car.ageMs / 1000) : null,
@@ -1020,7 +1058,10 @@ module.exports = (deps) => {
         title: "Your trip went past your drop-off",
         body: `It ended ${miles} mi past your drop-off: ${extra} extra. ` +
           "Open TakeARoute to approve or dispute it." + (card ?
-            ` If you don't answer within ${hours} hours, it is charged.` :
+            (applied.extra <= 5 ?
+              ` If you don't answer within ${hours} hours, it is charged.` :
+              ` If you don't answer within ${hours} hours, our office ` +
+              "checks it before anything is charged.") :
             ""),
       }).catch(() => null);
     } else if (paymentAlerts) {

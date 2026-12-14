@@ -121,7 +121,8 @@ assert.equal(d2doc.blockedKind, undefined);
 await assert.rejects(O.call('reinstateFleetDriver', { driverId: d2 }), /not waiting to be reinstated/);
 // The driver cannot dress the suspension up as the fleet's either.
 await assert.rejects(updateDoc(doc(N.db, 'drivers', d2), { blockedKind: 'fleet_removed', blockedByFleet: fleet.fleetId }), denied);
-await assert.rejects(updateDoc(doc(N.db, 'drivers', d2), { removedFromFleetId: fleet.fleetId }), denied);
+await assert.rejects(updateDoc(doc(N.db, 'drivers', d2), { removedFromFleetId: 'another-fleet' }), denied);
+await assert.rejects(updateDoc(doc(N.db, 'drivers', d2), { onboardingStatus: 'approved' }), denied);
 // Even if the record said so, a block by TakeARoute is not the fleet's to lift.
 await adminSet(`drivers/${d2}`, { blockedKind: 'fleet_removed', removedFromFleetId: fleet.fleetId }, true);
 await assert.rejects(O.call('reinstateFleetDriver', { driverId: d2 }), /not waiting to be reinstated/);

@@ -47,6 +47,10 @@ const RETRY_MS = 2 * 60 * 1000;
 const OFFICE_STATES = ["pending", "office", "disputed", "unanswered",
   "charge_failed"];
 
+// An extra nobody answered is charged to the card only up to this much;
+// above it the office decides (audit 13 Dec 2026, H7).
+const AUTO_CHARGE_MAX = 5;
+
 module.exports = (deps) => {
   const {functions, db, stripe, STRIPE_SECRETS, sendPush, toMillis,
     rideCurrency, emailMoney, paymentAlerts} = deps;
@@ -442,7 +446,10 @@ module.exports = (deps) => {
         const ride = d.data();
         const et = ride.extendedTrip || {};
         if (et.state === "pending") {
-          const card = ride.paymentMethod === "card";
+          // Charged without an answer only when small: anything larger the
+          // office decides (audit 13 Dec 2026, H7).
+          const card = ride.paymentMethod === "card" &&
+            Number(et.extra) <= AUTO_CHARGE_MAX;
           const moved = await db.runTransaction(async (tx) => {
             const fresh = await tx.get(d.ref);
             const e = fresh.exists ? fresh.data().extendedTrip : null;
@@ -465,11 +472,17 @@ module.exports = (deps) => {
             await settle(d.id);
           } else {
             const currency = rideCurrency(ride);
+            const paidByCard = ride.paymentMethod === "card";
             await paymentAlerts.raise("extended_trip_unanswered", d.id, {
-              title: "Extended trip miles not answered (cash trip)",
+              title: paidByCard ?
+                "Extended trip miles not answered: decide whether to charge" :
+                "Extended trip miles not answered (cash trip)",
               detail: `The trip ended ${miles(et.extraKm)} mi past the ` +
                 "drop-off and the passenger didn't answer about the extra " +
-                `${emailMoney(et.extra, currency)}. Nothing was collected.`,
+                `${emailMoney(et.extra, currency)}. ` + (paidByCard ?
+                  `Over ${emailMoney(AUTO_CHARGE_MAX, currency)}, so it ` +
+                  "was not charged without them: charge or waive it." :
+                  "Nothing was collected."),
               amount: et.extra, currency: currency.toUpperCase(),
               rideId: d.id, driverId: ride.driverId || null,
               fleetId: ride.fleetId || null,

@@ -4,6 +4,7 @@ require("./ids").guardDocIds();
 const {feeBlocked} = require("./platformFee");
 const {membershipOn} = require("./membershipSwitch");
 const {arrivalUnconfirmed} = require("./arrivalCheck");
+const {endedEarlyFare} = require("./earlyEnd");
 const admin = require("firebase-admin");
 // FieldValue imported directly too: admin.firestore.FieldValue is not
 // filled in under the functions emulator, which the tests run against.
@@ -576,46 +577,6 @@ function passengerEndedEarly(before, after) {
   return before.status === "ongoing" &&
     ["cancelled", "canceled"].includes(after.status) &&
     after.endedEarly === true && after.cancelledBy === "rider";
-}
-
-/**
- * The fare for a trip the passenger ended early: the agreed fare times the
- * share of the journey done, measured as how much nearer the drop-off the
- * car got (straight line, so a detour can't add to it). Without a position
- * for the car, the share of the planned trip time that has passed is used
- * instead. Never below the minimum fare and never above the agreed fare.
- * Waiting time is added later by chargeOnRideCompletion, as for any
- * completed trip.
- * @param {Object} ride Ride document.
- * @param {Object} endPoint {latitude, longitude} where the trip ended.
- * @param {number} minimumFare Minimum fare from config/app.
- * @param {number} now Time the trip ended, in ms.
- * @param {number=} leftKm Distance still to go, if already known (the
- *     driver's app records it when ending away from the drop-off).
- * @return {{total: number, fullTotal: number, percent: number}} Fare.
- */
-function endedEarlyFare(ride, endPoint, minimumFare, now = Date.now(),
-    leftKm = null) {
-  const fullTotal = Number(ride.fare && ride.fare.total) || 0;
-  const whole = distanceKm(ride.pickupLocation, ride.dropoffLocation);
-  const left = Number.isFinite(Number(leftKm)) && leftKm !== null ?
-    Number(leftKm) : distanceKm(endPoint, ride.dropoffLocation);
-  const started = toMillis(ride.startedAt);
-  const plannedMin = Number(ride.route && ride.route.durationMinutes);
-  let share = 1;
-  if (Number.isFinite(whole) && whole > 0.05 && Number.isFinite(left)) {
-    share = 1 - left / whole;
-  } else if (started && plannedMin > 0) {
-    share = (now - started) / (plannedMin * 60000);
-  }
-  share = Math.min(1, Math.max(0, share));
-  const floor = Math.min(minimumFare, fullTotal);
-  const total = Math.min(fullTotal, Math.max(floor, fullTotal * share));
-  return {
-    total: Math.round(total * 100) / 100,
-    fullTotal,
-    percent: Math.round(share * 100),
-  };
 }
 
 /**
