@@ -573,15 +573,6 @@ module.exports = (deps) => {
       });
 
   /**
-   * A booking was cancelled while the customer was still on Stripe's page.
-   * Closes that page so they cannot pay, and if they already have, releases
-   * the hold: nothing else ever would, as the job never reached
-   * "authorised". Safe to call more than once.
-   * @param {string} rideId Ride.
-   * @param {Object} ride Ride data (cancelled).
-   * @return {Promise<void>}
-   */
-  /**
    * Whether a ride is a real web booking: made by the server from a fleet's
    * booking page (webBook: a fleet job, booked via "web"). A passenger's own
    * app booking can never be one, whatever fields it carries, so nothing
@@ -614,6 +605,15 @@ module.exports = (deps) => {
     }
   }
 
+  /**
+   * A booking was cancelled while the customer was still on Stripe's page.
+   * Closes that page so they cannot pay, and if they already have, releases
+   * the hold: nothing else ever would, as the job never reached
+   * "authorised". Safe to call more than once.
+   * @param {string} rideId Ride.
+   * @param {Object} ride Ride data (cancelled).
+   * @return {Promise<void>}
+   */
   async function releaseLateHold(rideId, ride) {
     const wp = ride.webPayment || {};
     if (!isWebBooking(ride) || !wp.sessionId || wp.status !== "pending") {
