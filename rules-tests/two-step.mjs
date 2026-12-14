@@ -44,7 +44,7 @@ const setPassword = async (email, password) => {
 // which count the same: any enrolled factor).
 const enrol = async (uid) => {
   const r = await fetch(`${AUTH}/accounts:update`, { method: 'POST', headers: H,
-    body: JSON.stringify({ localId: uid, mfa: { enrollments: [{ phoneInfo: '+447700900' + String(100 + Math.floor(Math.random() * 800)), displayName: 'Phone' }] } }) });
+    body: JSON.stringify({ localId: uid, mfa: { enrollments: [{ mfaEnrollmentId: `mfa-${uid}`, phoneInfo: '+447700900' + String(100 + Math.floor(Math.random() * 800)), displayName: 'Phone' }] } }) });
   if (!r.ok) throw new Error(await r.text());
 };
 
