@@ -449,14 +449,16 @@ module.exports = (deps) => {
 
     if (answer === "decline") {
       const offer = await offerRef.get();
-      if (offer.exists && offer.data().rideId === rideId) {
-        await offerRef.delete();
-      }
+      const offered = offer.exists && offer.data().rideId === rideId;
+      if (offered) await offerRef.delete();
       const snap = await rideRef.get();
       if (!snap.exists) return {ok: true};
       const r = snap.data();
       const toMe = r.source === "phone" && r.dispatch &&
         r.dispatch.driverId === uid && r.status === "dispatching";
+      // Only a driver it was offered to (audit 13 Dec 2026): anyone else's
+      // "no" changed the job's offers.
+      if (!offered && !toMe) return {ok: true};
       // A job the office sent to this driver: a no is a no to the job, and
       // it goes back to the office (functions/fleet.js dispatchFleetJob).
       await rideRef.update(toMe ? {

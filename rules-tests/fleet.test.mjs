@@ -626,7 +626,7 @@ test('booked jobs and follow-on offers: only their driver (and the fleet) read t
 test('app errors: anyone writes one of the right shape, as themselves; only admins read', async () => {
   const e = (extra = {}) => ({ message: 'TypeError: x', stack: 'at y', componentStack: '', screen: 'FareEstimation', kind: 'render', fatal: false, version: '1.0.32', build: 29, platform: 'android', uid: 'pass1', at: serverTimestamp(), ...extra });
   await assertSucceeds(addDoc(collection(as('pass1'), 'appErrors'), e()));
-  await assertSucceeds(addDoc(collection(env.unauthenticatedContext().firestore(), 'appErrors'), e({ uid: null })));
+  await assertFails(addDoc(collection(env.unauthenticatedContext().firestore(), 'appErrors'), e({ uid: null })));
   await assertFails(addDoc(collection(as('pass1'), 'appErrors'), e({ uid: 'someone' })));
   await assertFails(addDoc(collection(as('pass1'), 'appErrors'), e({ extra: 1 })));
   await assertFails(addDoc(collection(as('pass1'), 'appErrors'), e({ message: 'x'.repeat(501) })));
@@ -969,4 +969,31 @@ test('book for later: no no-show before the booked time; after it, and other can
   await assertSucceeds(updateDoc(doc(as('cfree'), 'rides/blEarly2'), { ...noShow, cancelReason: 'vehicle_problem' }));
   await assertSucceeds(updateDoc(doc(as('cfree'), 'rides/blDue'), noShow));
   await assertSucceeds(updateDoc(doc(as('cfree'), 'rides/blRaw'), noShow));
+});
+
+/* Audit 13 Dec 2026, M13: driver positions. */
+import { createHash } from 'node:crypto';
+const carIdOf = (uid) => createHash('sha256').update(`nearby:${uid}`).digest('hex').toUpperCase();
+test('M13: old driverLocations list is open only while privacy.oldNearbyCars is on', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'driverLocations/d1'), { latitude: 52.3, longitude: -1.9, online: true });
+  });
+  await assertSucceeds(getDocs(query(collection(as('pass1'), 'driverLocations'), where('online', '==', true))));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'config/app'), { privacy: { oldNearbyCars: 0 } }, { merge: true });
+  });
+  await assertFails(getDocs(query(collection(as('pass1'), 'driverLocations'), where('online', '==', true))));
+  await assertFails(getDoc(doc(as('pass1'), 'driverLocations/d1')));
+  await assertSucceeds(getDoc(doc(as('d1'), 'driverLocations/d1')));
+});
+test('M13: nearbyCars: a driver writes only their own hashed id, no driver id in it; anyone signed in lists them', async () => {
+  const car = { latitude: 52.301, longitude: -1.902, heading: 90, vehicleType: 'RouteMini', online: true, updatedAt: serverTimestamp() };
+  await assertSucceeds(setDoc(doc(as('d1'), `nearbyCars/${carIdOf('d1')}`), car));
+  await assertFails(setDoc(doc(as('d1'), `nearbyCars/${carIdOf('d2')}`), car));
+  await assertFails(setDoc(doc(as('d1'), 'nearbyCars/d1'), car));
+  await assertFails(setDoc(doc(as('d1'), `nearbyCars/${carIdOf('d1')}`), { ...car, driverId: 'd1' }));
+  await assertFails(setDoc(doc(as('pass1'), `nearbyCars/${carIdOf('pass1')}`), car), 'not a driver');
+  await assertSucceeds(getDocs(query(collection(as('pass1'), 'nearbyCars'), where('online', '==', true))));
+  await assertFails(getDocs(collection(env.unauthenticatedContext().firestore(), 'nearbyCars')));
+  await assertSucceeds(deleteDoc(doc(as('d1'), `nearbyCars/${carIdOf('d1')}`)));
 });

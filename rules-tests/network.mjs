@@ -142,7 +142,10 @@ step('B takes it: tagged as another fleet\'s company driver');
 await updateDoc(doc(DB.db, 'rides', job.rideId), claim(dbx));
 r = await until(async () => { const x = await ride(job.rideId); return x.networkDriver ? x : null; }, 'tagged');
 assert.equal(r.networkDriver.outside, true); assert.equal(r.networkDriver.fleetId, other.fleetId);
-await assert.rejects(getDoc(doc(OB.db, 'rides', job.rideId)), 'Other Cars cannot read Home Cars\' booking (the customer\'s number)');
+// Since 3 Dec 2026 the driver's own fleet sees a network job its driver took
+// (driverFleetId); the customer's number is not on the ride, only its last digits.
+const seenByB = (await getDoc(doc(OB.db, 'rides', job.rideId))).data();
+assert.match(String(seenByB.customer?.phone || ''), /^(•••\d{3})?$/, 'no full customer number on the ride');
 
 step('done: it goes in Other Cars\' books (10% commission owed by B), not Home Cars\'');
 await adminSet(`rides/${job.rideId}`, { status: 'completed' }, true);

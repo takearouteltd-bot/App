@@ -1,6 +1,7 @@
 const functions = require("firebase-functions");
 // Before anything opens a record: no id with a slash, server-wide (ids.js).
 require("./ids").guardDocIds();
+const limits = require("./limits");
 const {feeBlocked} = require("./platformFee");
 const {membershipOn} = require("./membershipSwitch");
 const {arrivalUnconfirmed} = require("./arrivalCheck");
@@ -4375,6 +4376,11 @@ exports.checkPromoCode = functions.https.onCall(async (data, context) => {
   const code = String((data && data.code) || "").toUpperCase()
       .replace(/[^A-Z0-9]/g, "").slice(0, 40);
   if (code.length < 3) return {ok: false, message: "This code is not valid."};
+  // So codes cannot be guessed by the thousand (audit 13 Dec 2026).
+  if (await limits.overLimit(db, `promocheck_${context.auth.uid}`, 30)) {
+    return {ok: false, message: "Too many tries today. Please try again " +
+      "tomorrow."};
+  }
   const ref = db.collection("promoCodes").doc(code);
   const [promoSnap, useSnap] = await Promise.all([ref.get(),
     ref.collection("uses").doc(context.auth.uid).get()]);

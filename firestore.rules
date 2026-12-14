@@ -1267,7 +1267,9 @@ service cloud.firestore {
         request.resource.data.message is string && request.resource.data.message.size() <= 500 &&
         request.resource.data.stack is string && request.resource.data.stack.size() <= 4000 &&
         request.resource.data.componentStack is string && request.resource.data.componentStack.size() <= 2000 &&
-        request.resource.data.uid == (request.auth == null ? null : request.auth.uid) &&
+        // Signed in only (audit 13 Dec 2026): anyone on the internet could
+        // fill this collection.
+        signedIn() && request.resource.data.uid == request.auth.uid &&
         request.resource.data.at == request.time;
       allow update: if false;
     }
@@ -1276,13 +1278,49 @@ service cloud.firestore {
     /* A bare position per free driver, so passengers see cars nearby
        without reading driver records. */
 
+    /* Old apps: positions under the driver's own id, so a list showed who
+       is where (audit 13 Dec 2026, M13). Readable by all signed-in users
+       only while config/app privacy.oldNearbyCars is not 0; set it to 0
+       once every live app uses nearbyCars below. */
+    function oldNearbyCarsOn() {
+      let cfg = get(/databases/$(database)/documents/config/app).data;
+      return !(cfg.get("privacy", null) is map) ||
+        cfg.privacy.get("oldNearbyCars", 1) != 0;
+    }
+
     match /driverLocations/{driverId} {
-      allow read: if signedIn();
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == driverId) ||
+        (signedIn() && oldNearbyCarsOn());
       allow delete: if isAdmin() || (signedIn() && request.auth.uid == driverId);
       allow create, update: if isAdmin() || (
         signedIn() && request.auth.uid == driverId &&
         driverMotionOk(request.resource.data)
       );
+    }
+
+    /* Nearby cars for the passenger map (app 1.0.52 on): no driver id, only
+       a hash of it, a position rounded to about 100 m, the car type and the
+       heading. The driver writes their own (the id must be their hash). */
+    match /nearbyCars/{carId} {
+      allow read: if signedIn();
+      allow delete: if signedIn() &&
+        carId == hashing.sha256("nearby:" + request.auth.uid).toHexString();
+      allow create, update: if signedIn() &&
+        carId == hashing.sha256("nearby:" + request.auth.uid).toHexString() &&
+        request.resource.data.keys().hasOnly(["latitude", "longitude",
+          "heading", "vehicleType", "online", "updatedAt"]) &&
+        request.resource.data.latitude is number &&
+        request.resource.data.longitude is number &&
+        request.resource.data.latitude >= -90 && request.resource.data.latitude <= 90 &&
+        request.resource.data.longitude >= -180 && request.resource.data.longitude <= 180 &&
+        numberOrNothing(request.resource.data, "heading") &&
+        (request.resource.data.get("vehicleType", null) == null ||
+          (request.resource.data.vehicleType is string &&
+            request.resource.data.vehicleType.size() <= 40)) &&
+        request.resource.data.get("online", false) is bool &&
+        request.resource.data.updatedAt == request.time &&
+        get(/databases/$(database)/documents/drivers/$(request.auth.uid))
+          .data.get("approved", false) == true;
     }
 
     /* ================= WORKING CITIES (NEW) ================= */

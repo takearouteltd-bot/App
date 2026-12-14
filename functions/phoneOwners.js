@@ -27,6 +27,7 @@
    app tell the driver before they ask for a change.
    ====================================== */
 
+const limits = require("./limits");
 const TAKEN = "This number is already registered to another driver. " +
   "Sign in with it instead, or use a different number.";
 
@@ -242,6 +243,10 @@ module.exports = (deps) => {
     if (!e164) {
       throw new HttpsError("invalid-argument",
           "Enter a phone number, for example 07700 900123.");
+    }
+    if (await limits.overLimit(db, `phonecheck_${context.auth.uid}`, 30)) {
+      throw new HttpsError("resource-exhausted",
+          "Too many checks today. Please try again tomorrow.");
     }
     const {rival} = await rivalFor(context.auth.uid, e164);
     return {available: !rival, phone: e164, message: rival ? TAKEN : null};

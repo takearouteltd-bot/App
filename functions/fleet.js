@@ -98,6 +98,10 @@
 
 const {feeBlocked} = require("./platformFee");
 const {staffLogin} = require("./staffLogins");
+const limits = require("./limits");
+// Caller lookups one staff login may make in a day (audit 13 Dec 2026, M3).
+const LOOKUPS_PER_DAY = 500;
+const EMAILS_PER_FLEET_DAY = 100;
 /* The app's Google Maps key (App/config/maps.js). It ships inside the app,
    so it is not a secret; Google restricts it to the Routes, Places and
    Geocoding services. */
@@ -3022,6 +3026,12 @@ module.exports = (deps) => {
     const me = await assertFleetManager(context, false);
     const phone = toE164(data && data.phone);
     if (!phone) return {appUser: false, liveJobs: []};
+    // Audit 13 Dec 2026, M3: a limit per staff login, so numbers cannot be
+    // run through by the thousand.
+    if (await limits.overLimit(db, `lookup_${me.uid}`, LOOKUPS_PER_DAY)) {
+      throw new HttpsError("resource-exhausted",
+          "That's a lot of number lookups today. Try again tomorrow.");
+    }
     const [rider, liveJobs] = await Promise.all([findRiderByPhone(phone),
       liveJobsForNumber(me, phone).catch((e) => {
         console.error("liveJobsForNumber", e.message);
@@ -3029,22 +3039,34 @@ module.exports = (deps) => {
       })]);
     const cardRef = db.collection("fleets").doc(me.fleetId)
         .collection("customers").doc(phone);
+    // Only a contact card the office already has is updated: looking a
+    // number up no longer makes one (a card lets staff ring the number).
+    const card = await cardRef.get();
     if (!rider) {
-      await cardRef.set({appUser: false}, {merge: true}).catch(() => {});
+      if (card.exists) {
+        await cardRef.set({appUser: false}, {merge: true}).catch(() => {});
+      }
       return {appUser: false, liveJobs};
     }
-    const card = await cardRef.get();
-    await cardRef.set(Object.assign({appUser: true, riderId: rider.uid},
-        card.exists && card.data().name ? {} : {name: rider.name}),
-    {merge: true});
+    if (card.exists) {
+      await cardRef.set(Object.assign({appUser: true, riderId: rider.uid},
+          card.data().name ? {} : {name: rider.name}), {merge: true});
+    }
     let activeRide = null;
     if (rider.currentRideId) {
       const r = await db.collection("rides").doc(rider.currentRideId).get();
       const live = ["searching", "accepted", "arrived", "ongoing"];
       if (r.exists && live.includes(r.data().status)) {
-        activeRide = Object.assign(await liveJobRow(r.id, r.data(), me), {
-          pickup: (r.data().pickupLocation || {}).address || "",
-          withFleet: r.data().fleetId === me.fleetId});
+        // Where and with whom only for this office's own job; otherwise
+        // just that they are on an app trip (audit 13 Dec 2026, M3).
+        const ownTrip = r.data().fleetId === me.fleetId;
+        activeRide = ownTrip ?
+          Object.assign(await liveJobRow(r.id, r.data(), me), {
+            pickup: (r.data().pickupLocation || {}).address || "",
+            withFleet: true}) :
+          {id: r.id, own: false, app: true, hidden: true,
+            status: r.data().status, pickup: "", dropoff: "", driver: null,
+            withFleet: false};
         if (!liveJobs.some((j) => j.id === r.id)) liveJobs.push(activeRide);
       }
     }
@@ -5670,9 +5692,17 @@ module.exports = (deps) => {
    * @param {Object} fleet Fleet document.
    * @param {string} to Recipient.
    * @param {Object} mail {subject, html, text}.
+   * @param {string} fleetId The fleet, for its daily limit.
    * @return {Promise<void>}
    */
-  async function sendFleetEmail(fleet, to, mail) {
+  async function sendFleetEmail(fleet, to, mail, fleetId) {
+    // A day's limit per fleet: the emails go from our sending domain to
+    // any address staff type (audit 13 Dec 2026).
+    if (await limits.overLimit(db, `fleet_email_${fleetId || "x"}`,
+        EMAILS_PER_FLEET_DAY)) {
+      throw new HttpsError("resource-exhausted",
+          "That's the most emails for today. Try again tomorrow.");
+    }
     const apiKey = process.env.RESEND_API_KEY;
     if (!apiKey) {
       throw new HttpsError("failed-precondition",
@@ -5729,7 +5759,7 @@ module.exports = (deps) => {
         }
         await sendFleetEmail(me.fleet, to, invoiceEmail(Object.assign({},
             invoice, {issuedAt: asDate(invoice.issuedAt),
-              dueAt: asDate(invoice.dueAt)})));
+              dueAt: asDate(invoice.dueAt)})), me.fleetId);
         await ref.update({sentAt: FieldValue.serverTimestamp(), sentTo: to});
         return {sentTo: to};
       });
@@ -5773,7 +5803,7 @@ module.exports = (deps) => {
               "This account owes nothing at the moment.");
         }
         await sendFleetEmail(me.fleet, account.email,
-            balanceEmail(invoiceFrom(me.fleet), account, owed));
+            balanceEmail(invoiceFrom(me.fleet), account, owed), me.fleetId);
         return {sentTo: account.email, totalPence: total};
       });
 
