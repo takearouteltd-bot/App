@@ -1283,9 +1283,10 @@ service cloud.firestore {
        only while config/app privacy.oldNearbyCars is not 0; set it to 0
        once every live app uses nearbyCars below. */
     function oldNearbyCarsOn() {
-      let cfg = get(/databases/$(database)/documents/config/app).data;
-      return !(cfg.get("privacy", null) is map) ||
-        cfg.privacy.get("oldNearbyCars", 1) != 0;
+      let path = /databases/$(database)/documents/config/app;
+      return !exists(path) ||
+        !(get(path).data.get("privacy", null) is map) ||
+        get(path).data.privacy.get("oldNearbyCars", 1) != 0;
     }
 
     match /driverLocations/{driverId} {
