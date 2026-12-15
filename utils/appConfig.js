@@ -181,6 +181,12 @@ export const DEFAULT_APP_CONFIG = {
     minTripFare: 10,
     accountAgeDays: 30,
   },
+  // The small "Launching soon" tab over every screen (components/
+  // ComingSoonPill.jsx). Off when missing, so signed-out screens (which
+  // can't read config) and a launched app never show it.
+  launch: {
+    comingSoon: 0,
+  },
 };
 
 function mergeSection(defaults, incoming) {
@@ -216,6 +222,7 @@ export function normaliseAppConfig(raw) {
     cardSwitch: mergeSection(DEFAULT_APP_CONFIG.cardSwitch, data.cardSwitch),
     bookLater: mergeSection(DEFAULT_APP_CONFIG.bookLater, data.bookLater),
     referrals: mergeSection(DEFAULT_APP_CONFIG.referrals, data.referrals),
+    launch: mergeSection(DEFAULT_APP_CONFIG.launch, data.launch),
   };
 }
 
@@ -227,6 +234,10 @@ export function surgeMultiplier(config = currentConfig) {
 
 export function femaleDriverEnabled(config = currentConfig) {
   return Number(config?.femaleDriver?.enabled) === 1;
+}
+
+export function comingSoonShown(config = currentConfig) {
+  return Number(config?.launch?.comingSoon) === 1;
 }
 
 export function cashEnabled(config = currentConfig) {

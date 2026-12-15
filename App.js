@@ -18,6 +18,7 @@ import { AlertHost } from "./components/ui/alert";
 import AppErrorBoundary from "./components/AppErrorBoundary";
 import FollowOnPopup from "./components/FollowOnPopup";
 import DestinationChangePopup from "./components/DestinationChangePopup";
+import ComingSoonPill from "./components/ComingSoonPill";
 import { installGlobalErrorLogging } from "./utils/errorLog";
 import { confirmDeleteAccount } from "./utils/deleteAccount";
 import * as NativeSplash from "expo-splash-screen";
@@ -468,6 +469,8 @@ export default function App() {
       {userRole === "driver" && auth.currentUser?.uid ? (
         <DestinationChangePopup driverId={auth.currentUser.uid} />
       ) : null}
+      {/* "Launching soon", passengers and drivers, while switched on. */}
+      {userRole ? <ComingSoonPill /> : null}
       </AppErrorBoundary>
       <AlertHost />
     </StripeProvider>
