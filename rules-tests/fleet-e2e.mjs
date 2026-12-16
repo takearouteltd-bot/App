@@ -249,6 +249,37 @@ assert.equal(rna.dispatch.driverId, d2.user.uid); assert.equal(rna.dispatch.mode
 await O.call('cancelFleetBooking', { rideId: bna.rideId });
 await adminSet(`fleets/${created.fleetId}`, { queueOfferSeconds: 45 }, true);
 
+step('manual dispatch: booked on hold, nobody is offered it or can take it until the office sends it by hand');
+const rideOf = async (id) => (await getDoc(doc(O.db, 'rides', id))).data();
+const hold = await O.call('createFleetBooking', { customer: { phone: '07700900444', name: 'Nia' }, pickup: T5, dropoff: PAD, dispatchMode: 'hold' });
+await new Promise((r) => setTimeout(r, 4000));
+let rHold = await rideOf(hold.rideId);
+assert.equal(rHold.status, 'dispatching'); assert.equal(rHold.dispatch.mode, 'office'); assert.equal(rHold.dispatch.heldReason, 'manual');
+assert.equal(rHold.dispatch.driverId, null); assert.equal(rHold.dispatch.offeredAt, null); assert.equal(rHold.bidJob, undefined);
+assert.equal((await getDoc(doc(D.db, 'fleetJobOffers', hold.rideId))).exists(), false, 'not shown to drivers');
+await assert.rejects(updateDoc(doc(D.db, 'rides', hold.rideId), claim(d1.user.uid)), 'on hold: nobody takes it');
+await O.call('redispatchFleetBooking', { rideId: hold.rideId, driverId: d2.user.uid });
+rHold = await rideOf(hold.rideId);
+assert.equal(rHold.dispatch.mode, 'driver'); assert.equal(rHold.dispatch.driverId, d2.user.uid); assert.equal(rHold.dispatch.heldReason, undefined); assert.ok(rHold.dispatch.offeredAt);
+await until(async () => (await getDoc(doc(D2.db, 'fleetJobOffers', hold.rideId))).exists(), 'offered to the driver once sent');
+// Taken back from the driver and put on hold again.
+await O.call('redispatchFleetBooking', { rideId: hold.rideId, driverId: null, mode: 'hold' });
+rHold = await rideOf(hold.rideId);
+assert.equal(rHold.dispatch.mode, 'office'); assert.equal(rHold.dispatch.heldReason, 'manual'); assert.equal(rHold.dispatch.driverId, null);
+await until(async () => !(await getDoc(doc(D2.db, 'fleetJobOffers', hold.rideId))).exists(), 'offer gone again');
+await O.call('cancelFleetBooking', { rideId: hold.rideId });
+// Booked for later on hold: stays booked and held, and can be given to a driver early.
+const holdLater = await O.call('createFleetBooking', { customer: { phone: '07700900444', name: 'Nia' }, pickup: T5, dropoff: PAD, dispatchMode: 'hold', pickupAt: new Date(Date.now() + 5 * 3600000).toISOString() });
+rHold = await rideOf(holdLater.rideId);
+assert.equal(rHold.status, 'scheduled'); assert.equal(rHold.dispatch.mode, 'office'); assert.equal(rHold.dispatch.heldReason, 'manual');
+await O.call('redispatchFleetBooking', { rideId: holdLater.rideId, driverId: d2.user.uid, keepTime: true });
+rHold = await rideOf(holdLater.rideId);
+assert.equal(rHold.status, 'scheduled'); assert.equal(rHold.dispatch.driverId, d2.user.uid); assert.equal(rHold.dispatch.heldReason, undefined);
+await O.call('redispatchFleetBooking', { rideId: holdLater.rideId, driverId: null, mode: 'hold', keepTime: true });
+rHold = await rideOf(holdLater.rideId);
+assert.equal(rHold.status, 'scheduled'); assert.equal(rHold.dispatch.mode, 'office'); assert.equal(rHold.dispatch.heldReason, 'manual');
+await O.call('cancelFleetBooking', { rideId: holdLater.rideId });
+
 step('a job given back after accepting goes out to the fleet as a BID JOB, first to accept gets it; office can still send by name');
 await updateDoc(doc(D2.db, 'drivers', d2.user.uid), { cashJobs: false });
 // Nearest first with driver 2 offline, so driver 1 gets it; driver 2 is

@@ -37,7 +37,8 @@
                   dispatch.mode says how: "driver" (the operator chose),
                   "all" (whole fleet), "queue" (the zone queue, below) or
                   "office" (held: offered to nobody until the operator
-                  sends it again)
+                  sends it; dispatch.heldReason "manual" when the operator
+                  booked it that way, to give it to a driver by hand)
 
    A job sent to one driver stays theirs alone. When that driver says no,
    does not answer within queueOfferSeconds, says they can't do a booked
@@ -717,8 +718,8 @@ module.exports = (deps) => {
 
   /**
    * How a phone job should be sent, from the dashboard's choice.
-   * @param {*} raw "queue", "nearest", "network" or anything else for the
-   *   whole fleet.
+   * @param {*} raw "hold" (nobody, until the office sends it), "queue",
+   *   "nearest", "network" or anything else for the whole fleet.
    * @param {?string} driverId A driver chosen by name, if any.
    * @param {Object} fleet Fleet data.
    * @return {{mode: string, nearest: boolean, network: boolean}}
@@ -727,6 +728,10 @@ module.exports = (deps) => {
    *   driver (checked with assertNetworkJob by the caller).
    */
   function dispatchChoice(raw, driverId, fleet) {
+    // Held for the office from the start: it chooses the driver by hand.
+    if (raw === "hold" && !driverId) {
+      return {mode: "office", nearest: false, network: isNationalDesk(fleet)};
+    }
     // The national desk has no stage of its own drivers: by name to any
     // driver, everyone nearby at once, or (anything else, zones included)
     // the nearest driver on the network first.
@@ -3510,17 +3515,17 @@ module.exports = (deps) => {
         transactionId: null},
       pickupAt: pickupAtMs === null ? null : Timestamp.fromMillis(pickupAtMs),
       dispatchAt: Timestamp.fromMillis(dispatchAtMs),
-      dispatch: {
+      dispatch: Object.assign({
         mode,
         nearest,
         network,
         driverId,
         leadMinutes: lead,
-        offeredAt: later || held ? null : ts,
+        offeredAt: later || held || mode === "office" ? null : ts,
         // How long a driver sent it alone has to answer (timeFleetOffers).
         offerSeconds: offerMsFor({}, me.fleet) / 1000,
-        rounds: later || held ? 0 : 1,
-      },
+        rounds: later || held || mode === "office" ? 0 : 1,
+      }, mode === "office" ? {heldReason: "manual"} : {}),
       timestamps: {createdAt: ts, acceptedAt: null, startedAt: null,
         completedAt: null},
       cancellation: {by: null, reason: null, at: null},
@@ -3651,6 +3656,8 @@ module.exports = (deps) => {
       const fresh = {
         "bidJob": FieldValue.delete(),
         "gaveBackBy": FieldValue.delete(),
+        "dispatch.heldReason": mode === "office" ? "manual" :
+          FieldValue.delete(),
         "dispatch.offerSeconds": offerMsFor({}, me.fleet) / 1000,
       };
       if (keepTime && ride.status === "scheduled") {
@@ -3661,7 +3668,6 @@ module.exports = (deps) => {
           "dispatch.driverId": driverId,
           "dispatch.returnedBy": FieldValue.delete(),
           "dispatch.returnedAt": FieldValue.delete(),
-          "dispatch.heldReason": FieldValue.delete(),
           "declinedBy": driverId ?
             (ride.declinedBy || []).filter((id) => id !== driverId) : [],
         }));
@@ -3674,10 +3680,10 @@ module.exports = (deps) => {
         "dispatch.nearest": nearest,
         "dispatch.network": network,
         "dispatch.driverId": driverId,
-        "dispatch.offeredAt": FieldValue.serverTimestamp(),
-        "dispatch.rounds": FieldValue.increment(1),
+        "dispatch.offeredAt": mode === "office" ? null :
+          FieldValue.serverTimestamp(),
+        "dispatch.rounds": FieldValue.increment(mode === "office" ? 0 : 1),
         "dispatch.returnedBy": FieldValue.delete(),
-        "dispatch.heldReason": FieldValue.delete(),
         "dispatch.queueDone": false,
         "dispatch.missed": [],
         "dispatch.reRings": 0,
