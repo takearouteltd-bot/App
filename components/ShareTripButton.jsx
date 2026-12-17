@@ -16,7 +16,7 @@ import { haptics } from '../utils/haptics';
 const plateOf = (driver) => (driver?.registrationNumber ? String(driver.registrationNumber).toUpperCase() : '');
 
 export function shareMessage(url, driver) {
-  const name = driver?.firstName || String(driver?.fullName || '').split(' ')[0] || '';
+  const name = driver?.displayName || driver?.firstName || String(driver?.fullName || '').split(' ')[0] || '';
   const car = [driver?.vehicleColor, driver?.makeModel].filter(Boolean).join(' ');
   const plate = plateOf(driver);
   const who = name ? ` with ${name}` : '';

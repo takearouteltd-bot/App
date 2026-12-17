@@ -201,7 +201,7 @@ export default function RideInProgressScreen() {
       rideId,
       currentUser: { uid: ride.riderId },
       userType: 'rider',
-      otherUserName: driverData?.fullName || 'Driver',
+      otherUserName: driverData?.displayName || driverData?.fullName || 'Driver',
       otherUserPhoto: driverData?.selfieUrl,
     });
   };
@@ -485,7 +485,7 @@ export default function RideInProgressScreen() {
 
             <View style={{ flex: 1 }}>
               <Text style={styles.driverName} numberOfLines={1}>
-                {driverData.fullName || 'Your driver'}
+                {driverData.displayName || driverData.fullName || 'Your driver'}
               </Text>
               <View style={styles.vehicleRow}>
                 <Text style={[TYPE.small, { flexShrink: 1 }]} numberOfLines={1}>
