@@ -213,6 +213,7 @@ await assert.rejects(ON.call('saveFleetWebBooking', { payOnline: true }), /pay t
 const pageInfo = await DI.call('webBookerInfo', { slug: 'takearoute' });
 assert.equal(pageInfo.payOnline, false);
 assert.equal(pageInfo.payDriver, true);
+assert.equal(pageInfo.fleetName, 'TakeARoute', 'customers see TakeARoute, not the office name');
 await A.call('adminDeskWebBooking', { save: true, enabled: false });
 await assert.rejects(DI.call('webBookerInfo', { slug: 'takearoute' }), /not available/);
 

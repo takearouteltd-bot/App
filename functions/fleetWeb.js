@@ -127,6 +127,17 @@ module.exports = (deps) => {
   }
 
   /**
+   * The name customers see: "TakeARoute" for the national booking centre,
+   * whose fleet record is named for the office.
+   * @param {Object} fleet Fleet data.
+   * @return {string} Name, possibly empty.
+   */
+  function publicName(fleet) {
+    if (fleet && fleet.nationalDesk === true) return "TakeARoute";
+    return (fleet && fleet.name) || "";
+  }
+
+  /**
    * The fleet's web booker settings with defaults.
    * @param {Object} fleet Fleet data.
    * @return {Object} {enabled, slug, payDriver, payOnline, types}
@@ -259,8 +270,8 @@ module.exports = (deps) => {
         .catch(() => null);
     const fleet = fleetSnap && fleetSnap.exists ? fleetSnap.data() :
       {name: ride.fleetName};
-    return sendText(fleet, phone, `${fleet.name || "Your taxi"}: ${body}`)
-        .catch(() => false);
+    const from = publicName(fleet) || "Your taxi";
+    return sendText(fleet, phone, `${from}: ${body}`).catch(() => false);
   }
 
   /**
@@ -379,7 +390,7 @@ module.exports = (deps) => {
   out.webBookerInfo = functions.https.onCall(async (data) => {
     const {fleet, settings} = await fleetBySlug(data && data.slug);
     return {
-      fleetName: fleet.name || "",
+      fleetName: publicName(fleet) || "",
       phone: fleet.officePhone || fleet.phone ||
         (fleet.phoneLine && fleet.phoneLine.number) || "",
       payDriver: settings.payDriver,
@@ -428,7 +439,7 @@ module.exports = (deps) => {
             expiresAt: Date.now() + CODE_MINUTES * 60 * 1000, tries: 0,
             sends: sends.concat(Date.now())});
         });
-        const sent = await sendText(fleet, phone, `Your ${fleet.name || ""} ` +
+        const sent = await sendText(fleet, phone, `Your ${publicName(fleet)} ` +
           `booking code is ${code}. It works for ${CODE_MINUTES} minutes.`);
         if (!sent) {
           throw new HttpsError("unavailable",
@@ -609,12 +620,14 @@ module.exports = (deps) => {
             line_items: [{quantity: 1, price_data: {
               currency: String(result.currency || "GBP").toLowerCase(),
               unit_amount: Math.round(result.fare * 100),
-              product_data: {name: `Taxi with ${fleet.name || "your taxi"}`,
-                description: `${whenText(result.pickupAtMs)}. Your card ` +
+              product_data: {name:
+                `Taxi with ${publicName(fleet) || "your taxi"}`,
+              description: `${whenText(result.pickupAtMs)}. Your card ` +
                   "is charged when the trip ends."},
             }}],
             payment_intent_data: {capture_method: "manual",
-              description: `Taxi booking ${result.rideId} (${fleet.name})`,
+              description:
+                `Taxi booking ${result.rideId} (${publicName(fleet)})`,
               metadata: {type: "web_booking", webRideId: result.rideId,
                 fleetId}},
             metadata: {type: "web_booking", webRideId: result.rideId, fleetId},
@@ -987,13 +1000,15 @@ module.exports = (deps) => {
     if (["completed", "cancelled", "canceled"].includes(r.status) &&
         endedMs && Date.now() - endedMs > TRACK_DAYS_AFTER * 86400000) {
       return {status: r.status, expired: true,
-        fleetName: appRide ? "TakeARoute" : fleet.name || r.fleetName || "",
+        fleetName: appRide ? "TakeARoute" :
+          publicName(fleet) || r.fleetName || "",
         phone: appRide ? "" : fleet.officePhone || fleet.phone || "",
         pickup: null, dropoff: null, driver: null, canCancel: false};
     }
     const result = {
       status: appRide && r.status === "searching" ? "dispatching" : r.status,
-      fleetName: appRide ? "TakeARoute" : fleet.name || r.fleetName || "",
+      fleetName: appRide ? "TakeARoute" :
+        publicName(fleet) || r.fleetName || "",
       phone: appRide ? "" : fleet.officePhone || fleet.phone || "",
       bookedBy: appRide ? (r.bookedByName || "") : "",
       cash: appRide ? r.paymentMethod === "cash" : null,
