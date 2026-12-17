@@ -6,6 +6,7 @@ const {feeBlocked} = require("./platformFee");
 const {membershipOn} = require("./membershipSwitch");
 const {arrivalUnconfirmed} = require("./arrivalCheck");
 const {endedEarlyFare} = require("./earlyEnd");
+const {passengerName, receiptName} = require("./driverName");
 const admin = require("firebase-admin");
 // FieldValue imported directly too: admin.firestore.FieldValue is not
 // filled in under the functions emulator, which the tests run against.
@@ -4937,8 +4938,24 @@ exports.notifyRiderOfCounterOffer = functions.firestore
       const ride = rideSnap.exists ? rideSnap.data() : null;
       if (!ride || ride.status !== "searching" || !ride.riderId) return null;
 
+      // The app writes the driver's first name on the offer; a display name
+      // set by an admin (driverName.js) replaces it, for the offer list too.
+      // Rewriting the name keeps the price, so it does not push again.
+      let who = offer.driverName || "A driver";
+      const driverSnap = await db.collection("drivers")
+          .doc(context.params.driverId).get().catch(() => null);
+      const driver = driverSnap && driverSnap.exists ? driverSnap.data() : null;
+      if (driver && typeof driver.displayName === "string" &&
+          driver.displayName.trim()) {
+        who = passengerName(driver, who);
+        if (offer.driverName !== who) {
+          await change.after.ref.update({driverName: who}).catch((error) =>
+            console.error("Offer name not updated:", error.message));
+        }
+      }
+
       await sendPush([ride.riderId], {
-        title: `${offer.driverName || "A driver"} offered ` +
+        title: `${who} offered ` +
           emailMoney(offer.price, rideCurrency(ride).toUpperCase()),
         body: "Open TakeARoute to accept or wait for more offers.",
         channelId: "trip-updates",
@@ -5821,8 +5838,7 @@ async function emailRideReceipt(rideId, ride, to) {
       .filter(Boolean).join(", ");
 
   const mail = buildReceipt(ride, rideId, {
-    driverName: driver.fullName ||
-      [driver.firstName, driver.lastName].filter(Boolean).join(" "),
+    driverName: receiptName(driver),
     vehicle,
     riderName: rider.fullName || (ride.customer && ride.customer.name) || "",
     fleetName: ride.fleetName || "",

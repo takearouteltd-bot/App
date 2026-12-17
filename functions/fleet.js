@@ -101,6 +101,7 @@ const {feeBlocked} = require("./platformFee");
 const {staffLogin} = require("./staffLogins");
 const limits = require("./limits");
 const {adminAllowed} = require("./twoStep");
+const {passengerName} = require("./driverName");
 /**
  * The id of a driver's car on the passengers' map (utils/sha256.js in the
  * app, firestore.rules nearbyCars).
@@ -2981,8 +2982,7 @@ module.exports = (deps) => {
         .catch(() => null);
     if (!snap || !snap.exists) return null;
     const d = snap.data();
-    const name = d.firstName || String(d.fullName || "").split(" ")[0] ||
-      "Driver";
+    const name = passengerName(d, "Driver");
     const car = [d.vehicleColor, d.makeModel, d.registrationNumber ?
       String(d.registrationNumber).toUpperCase() : null]
         .filter(Boolean).join(" ");
@@ -3108,8 +3108,7 @@ module.exports = (deps) => {
           driver = snap.exists ? snap.data() : null;
         }
         const who = driver ?
-          (driver.firstName || String(driver.fullName || "").split(" ")[0] ||
-            "Your driver") : "Your driver";
+          passengerName(driver, "Your driver") : "Your driver";
         const car = driver ? [driver.vehicleColor, driver.makeModel,
           driver.registrationNumber ?
             String(driver.registrationNumber).toUpperCase() : null]

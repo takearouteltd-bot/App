@@ -36,6 +36,7 @@
 
 const crypto = require("crypto");
 const limits = require("./limits");
+const {passengerName} = require("./driverName");
 
 const BASE = process.env.WEB_BOOKER_BASE || "https://admin.takearoute.ltd";
 const CODE_MINUTES = 10;
@@ -840,8 +841,7 @@ module.exports = (deps) => {
       {latitude: Number(loc.latitude), longitude: Number(loc.longitude)} :
       null;
     return {
-      name: dv.firstName || String(dv.fullName || "").split(" ")[0] ||
-        "Your driver",
+      name: passengerName(dv, "Your driver"),
       car: [dv.vehicleColor, dv.makeModel].filter(Boolean).join(" "),
       registration: dv.registrationNumber ?
         String(dv.registrationNumber).toUpperCase() : "",
@@ -1084,8 +1084,7 @@ module.exports = (deps) => {
           const dSnap = await db.collection("drivers").doc(after.driverId)
               .get();
           const dv = dSnap.exists ? dSnap.data() : {};
-          const who = dv.firstName ||
-            String(dv.fullName || "").split(" ")[0] || "Your driver";
+          const who = passengerName(dv, "Your driver");
           const car = [dv.vehicleColor, dv.makeModel,
             dv.registrationNumber ?
               String(dv.registrationNumber).toUpperCase() : null]
@@ -1119,8 +1118,7 @@ module.exports = (deps) => {
           const dSnap = await db.collection("drivers").doc(after.driverId)
               .get();
           const dv = dSnap.exists ? dSnap.data() : {};
-          const who = dv.firstName ||
-            String(dv.fullName || "").split(" ")[0] || "Your driver";
+          const who = passengerName(dv, "Your driver");
           const car = [dv.vehicleColor, dv.makeModel,
             dv.registrationNumber ?
               String(dv.registrationNumber).toUpperCase() : null]

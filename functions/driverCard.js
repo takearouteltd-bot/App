@@ -1,10 +1,13 @@
 "use strict";
 
+const {passengerName} = require("./driverName");
+
 /* What a passenger may know about their driver, copied onto the ride when a
-   driver takes it (rides/{id}.driverCard, server only): first name, photo,
-   car, plate, car type and rating. The passenger's app shows it during and
-   after the trip, so it no longer reads the driver's own record, which also
-   holds where the driver is at every moment (audit 13 Dec 2026, M13).
+   driver takes it (rides/{id}.driverCard, server only): name, photo, car,
+   plate, car type and rating. The name is the display name an admin set,
+   else the first name (driverName.js). The passenger's app shows it during
+   and after the trip, so it no longer reads the driver's own record, which
+   also holds where the driver is at every moment (audit 13 Dec 2026, M13).
    During the trip the passenger may still read the driver's record for the
    car's position (firestore.rules, drivers get). */
 
@@ -14,8 +17,7 @@
  * @return {Object} driverCard.
  */
 function cardOf(d) {
-  const first = String(d.firstName || String(d.fullName || d.name || "")
-      .trim().split(/\s+/)[0] || "Driver").slice(0, 40);
+  const first = passengerName(d, "Driver");
   const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
   return {
     name: first,
