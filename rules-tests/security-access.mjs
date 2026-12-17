@@ -77,6 +77,9 @@ for (const extra of [{ autoPayout: true }, { rating: 5 }, { ratingCount: 900 }, 
 }
 await setDoc(doc(D.db, 'drivers', drv), { firstName: 'Dan', status: 'offline' });
 await assert.rejects(updateDoc(doc(D.db, 'drivers', drv), { autoPayout: true }), denied, 'autoPayout while applying');
+// While applying, the driver fills in their own car; never their display name.
+await updateDoc(doc(D.db, 'drivers', drv), { makeModel: 'Toyota Prius', registrationNumber: 'AB12 CDE', vehicleColor: 'Silver' });
+await assert.rejects(updateDoc(doc(D.db, 'drivers', drv), { displayName: 'Danny' }), denied, 'displayName while applying');
 
 step('M11: document links while applying must be the driver\'s own uploads');
 await setDoc(doc(D.db, 'driverFiles', drv), { motUrl: STORE(drv, 'mot.jpg') });
@@ -105,6 +108,16 @@ for (const bad of [{ field: 'approved', requestedValue: 'true' }, { field: 'auto
   { adminNote: 'approved by me' }, { extra: 1 }]) {
   await assert.rejects(cr(bad), denied, JSON.stringify(bad));
 }
+
+step('Car and display name: only an admin changes them once the application is in');
+for (const change of [{ registrationNumber: 'ZZ99 ZZZ' }, { vehicleRegistration: 'ZZ99 ZZZ' }, { makeModel: 'Mercedes S-Class' },
+  { vehicleMake: 'Mercedes' }, { vehicleModel: 'S-Class' }, { vehicleColor: 'Gold' }, { displayName: 'Danny' }]) {
+  await assert.rejects(updateDoc(doc(D.db, 'drivers', drv), change), denied, JSON.stringify(change));
+}
+// Their own settings still save.
+await updateDoc(doc(D.db, 'drivers', drv), { cashJobs: false });
+await updateDoc(doc(A.db, 'drivers', drv), { makeModel: 'Skoda Octavia', registrationNumber: 'CD34 EFG', vehicleColor: 'Black', displayName: 'Danny' });
+assert.equal((await adminGet(`drivers/${drv}`)).displayName, 'Danny');
 
 step('H3: a blocked driver cannot join a fleet');
 await adminSet(`drivers/${drv}`, { blocked: true, blockedReason: 'TakeARoute review', blockedByFleet: null }, true);

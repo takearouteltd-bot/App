@@ -273,7 +273,12 @@ service cloud.firestore {
         "driverLicenseFrontUrl", "driverLicenseBackUrl", "pcoLicenseUrl",
         "vehicleLicenceUrl", "insuranceUrl", "motUrl", "dbsCertificateUrl",
         "v5cUrl", "pcoPaperUrl", "companyAgreementUrl", "accountDetails", "vehicleType",
-        "phoneConflict"
+        "phoneConflict",
+        /* The car passengers look for: once the application is in, only an
+           admin changes it ("Change car" on the dashboard), after checking
+           the new car's papers (Dec 2026). */
+        "registrationNumber", "vehicleRegistration", "makeModel",
+        "vehicleMake", "vehicleModel", "vehicleColor"
       ];
     }
 
@@ -319,7 +324,9 @@ service cloud.firestore {
         "unblockedAt", "unblockedBy", "rejectionReason",
         "documentExpiry", "documentExpiryDetected", "workLog", "restUntil",
         "restStartedAt", "restDue", "cancelBlockedUntil", "lastFleetId",
-        "fleetLeftAt", "fleetLeftBy", "fleetJoinedAt"];
+        "fleetLeftAt", "fleetLeftBy", "fleetJoinedAt",
+        /* The name passengers see, set by an admin (Dec 2026). */
+        "displayName"];
     }
 
     function driverGrantsNothing(data) {
