@@ -490,7 +490,8 @@ service cloud.firestore {
               resource.data.get("cancelBlockedUntil", null) is timestamp &&
               resource.data.cancelBlockedUntil > request.time) &&
             (
-              resource.data.onboardingComplete != true ||
+              /* No flag yet (just started signing up) = not handed in. */
+              resource.data.get("onboardingComplete", false) != true ||
               !request.resource.data.diff(resource.data).affectedKeys()
                 .hasAny(protectedDriverFields())
             )
