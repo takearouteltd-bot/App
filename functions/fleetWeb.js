@@ -37,6 +37,7 @@
 const crypto = require("crypto");
 const limits = require("./limits");
 const {passengerName} = require("./driverName");
+const {adminAllowed} = require("./twoStep");
 
 const BASE = process.env.WEB_BOOKER_BASE || "https://admin.takearoute.ltd";
 const CODE_MINUTES = 10;
@@ -96,6 +97,17 @@ module.exports = (deps) => {
   const SECRETS = TWILIO_SECRETS.concat(STRIPE_SECRETS || []);
 
   /* ------------------------------ helpers ---------------------------- */
+
+  /**
+   * Throws unless the caller is an active admin (twoStep.js).
+   * @param {Object} context Callable context.
+   */
+  async function assertAdmin(context) {
+    if (!context.auth) throw new HttpsError("unauthenticated", "Sign in.");
+    if (!(await adminAllowed(db, context, HttpsError))) {
+      throw new HttpsError("permission-denied", "Admins only.");
+    }
+  }
 
   const sha = (s) => crypto.createHash("sha256").update(String(s))
       .digest("hex");
@@ -268,13 +280,18 @@ module.exports = (deps) => {
 
   /* --------------------------- owner settings ------------------------ */
 
-  /* The owner switches the page on and chooses its address, how customers
-     pay and which cars they can book. */
-  out.saveFleetWebBooking = functions.https.onCall(async (data, context) => {
-    const me = await assertFleetManager(context, true);
-    const d = data || {};
-    const old = settingsOf(me.fleet);
-    const slug = slugOf(d.slug || old.slug || me.fleet.name);
+  /**
+   * Saves a fleet's booking page settings: on/off, its address, how
+   * customers pay and which cars they can book.
+   * @param {string} fleetId Fleet id.
+   * @param {Object} fleet Fleet data.
+   * @param {Object} d The caller's choices (missing = keep).
+   * @param {string} uid Who saved it.
+   * @return {Promise<Object>} {ok, slug, url}
+   */
+  async function saveWebBooking(fleetId, fleet, d, uid) {
+    const old = settingsOf(fleet);
+    const slug = slugOf(d.slug || old.slug || fleet.name);
     if (slug.length < 3) {
       throw new HttpsError("invalid-argument",
           "Choose a page address of at least 3 letters or numbers.");
@@ -293,10 +310,18 @@ module.exports = (deps) => {
       throw new HttpsError("invalid-argument",
           "Customers need at least one way to pay.");
     }
+    // The national desk's jobs go to every TakeARoute driver, and paid-
+    // online jobs stay with a fleet's own drivers (fleet.js
+    // assertNetworkJob): its customers pay the driver.
+    if (fleet.nationalDesk === true && payOnline) {
+      throw new HttpsError("invalid-argument", "The national booking " +
+        "centre's jobs go to every TakeARoute driver, so customers pay " +
+        "the driver. Online card payment is for a fleet's own drivers.");
+    }
     const ref = db.collection("webBookers").doc(slug);
     await db.runTransaction(async (tx) => {
       const taken = await tx.get(ref);
-      if (taken.exists && taken.data().fleetId !== me.fleetId) {
+      if (taken.exists && taken.data().fleetId !== fleetId) {
         throw new HttpsError("already-exists",
             "Another taxi firm already uses that page address. " +
             "Try another.");
@@ -304,13 +329,48 @@ module.exports = (deps) => {
       if (old.slug && old.slug !== slug) {
         tx.delete(db.collection("webBookers").doc(old.slug));
       }
-      tx.set(ref, {fleetId: me.fleetId, at: Date.now()});
-      tx.update(db.collection("fleets").doc(me.fleetId), {webBooking: {
+      tx.set(ref, {fleetId, at: Date.now()});
+      tx.update(db.collection("fleets").doc(fleetId), {webBooking: {
         enabled: d.enabled !== undefined ? d.enabled === true : old.enabled,
         slug, payDriver, payOnline, types,
-        updatedAt: Date.now(), updatedBy: me.uid}});
+        updatedAt: Date.now(), updatedBy: uid}});
     });
     return {ok: true, slug, url: `${BASE}/b/${slug}`};
+  }
+
+  /* The owner switches the page on and chooses its address, how customers
+     pay and which cars they can book. */
+  out.saveFleetWebBooking = functions.https.onCall(async (data, context) => {
+    const me = await assertFleetManager(context, true);
+    return saveWebBooking(me.fleetId, me.fleet, data || {}, me.uid);
+  });
+
+  /**
+   * TakeARoute's own booking page is the national booking centre's: its
+   * jobs go to every driver nearby. Admins run it from the admin dashboard.
+   * @return {Promise<Object>} {fleetId, fleet}
+   */
+  async function nationalDesk() {
+    const snap = await db.collection("fleets")
+        .where("nationalDesk", "==", true).limit(1).get();
+    if (snap.empty) {
+      throw new HttpsError("failed-precondition", "No fleet is set as the " +
+        "national booking centre. Set one on the Fleets page first.");
+    }
+    return {fleetId: snap.docs[0].id, fleet: snap.docs[0].data()};
+  }
+
+  /* The admin dashboard's view of TakeARoute's booking page. */
+  out.adminDeskWebBooking = functions.https.onCall(async (data, context) => {
+    await assertAdmin(context);
+    const {fleetId, fleet} = await nationalDesk();
+    const d = data || {};
+    if (d.save !== true) {
+      return {fleetId, name: fleet.name || "", base: `${BASE}/b/`,
+        settings: settingsOf(fleet)};
+    }
+    return saveWebBooking(fleetId, fleet, Object.assign({}, d,
+        {payOnline: false}), context.auth.uid);
   });
 
   /* ---------------------------- public page -------------------------- */
@@ -320,7 +380,8 @@ module.exports = (deps) => {
     const {fleet, settings} = await fleetBySlug(data && data.slug);
     return {
       fleetName: fleet.name || "",
-      phone: fleet.officePhone || fleet.phone || "",
+      phone: fleet.officePhone || fleet.phone ||
+        (fleet.phoneLine && fleet.phoneLine.number) || "",
       payDriver: settings.payDriver,
       payOnline: settings.payOnline,
       cardDaysAhead: CARD_DAYS_AHEAD,

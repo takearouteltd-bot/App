@@ -198,6 +198,24 @@ await adminSet(`rides/${jDesk.rideId}`, { status: 'completed' }, true);
 assert.deepEqual(await live(ON), [], 'finished and cancelled jobs drop off');
 assert.deepEqual((await OB.call('fleetLookupCaller', { phone: '07700 900111' })).liveJobs, [], 'a number with nothing live');
 
+step('TakeARoute booking page: the national desk\'s, run by admins, pay the driver only');
+await assert.rejects(DI.call('adminDeskWebBooking', {}), /Admins only/);
+const deskPage = await A.call('adminDeskWebBooking', {});
+assert.equal(deskPage.fleetId, desk.fleetId);
+assert.equal(deskPage.settings.enabled, false);
+const savedPage = await A.call('adminDeskWebBooking', { save: true, enabled: true, slug: 'takearoute', payDriver: true, payOnline: true, types: ['RouteMini', 'RouteXL', 'RouteExecutive'] });
+assert.equal(savedPage.slug, 'takearoute');
+const deskDoc = await adminGet(`fleets/${desk.fleetId}`);
+assert.equal(deskDoc.webBooking.enabled, true);
+assert.equal(deskDoc.webBooking.payOnline, false, 'admins cannot switch on online card payment for the desk');
+assert.deepEqual(deskDoc.webBooking.types, ['RouteMini', 'RouteXL', 'RouteExecutive']);
+await assert.rejects(ON.call('saveFleetWebBooking', { payOnline: true }), /pay the driver/);
+const pageInfo = await DI.call('webBookerInfo', { slug: 'takearoute' });
+assert.equal(pageInfo.payOnline, false);
+assert.equal(pageInfo.payDriver, true);
+await A.call('adminDeskWebBooking', { save: true, enabled: false });
+await assert.rejects(DI.call('webBookerInfo', { slug: 'takearoute' }), /not available/);
+
 step('no longer the national desk: its board goes');
 await updateDoc(doc(A.db, 'fleets', desk.fleetId), { nationalDesk: false });
 await schedule('refreshNationalBoards');
