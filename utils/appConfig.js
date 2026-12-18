@@ -181,11 +181,12 @@ export const DEFAULT_APP_CONFIG = {
     minTripFare: 10,
     accountAgeDays: 30,
   },
-  // The small "Launching soon" tab over every screen (components/
-  // ComingSoonPill.jsx). Off when missing, so signed-out screens (which
-  // can't read config) and a launched app never show it.
+  // The small message over every screen (components/ComingSoonPill.jsx),
+  // written and switched on in the dashboard. Off when missing, so
+  // signed-out screens (which can't read config) never show it.
   launch: {
     comingSoon: 0,
+    message: "Launching soon",
   },
 };
 
@@ -199,6 +200,12 @@ function mergeSection(defaults, incoming) {
     }
   });
   return merged;
+}
+
+// The banner's words: one short line or two, "Launching soon" if not written.
+function bannerText(value) {
+  const words = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  return words ? words.slice(0, 80) : DEFAULT_APP_CONFIG.launch.message;
 }
 
 export function normaliseAppConfig(raw) {
@@ -222,7 +229,10 @@ export function normaliseAppConfig(raw) {
     cardSwitch: mergeSection(DEFAULT_APP_CONFIG.cardSwitch, data.cardSwitch),
     bookLater: mergeSection(DEFAULT_APP_CONFIG.bookLater, data.bookLater),
     referrals: mergeSection(DEFAULT_APP_CONFIG.referrals, data.referrals),
-    launch: mergeSection(DEFAULT_APP_CONFIG.launch, data.launch),
+    launch: {
+      comingSoon: Number(data.launch?.comingSoon) === 1 ? 1 : 0,
+      message: bannerText(data.launch?.message),
+    },
   };
 }
 

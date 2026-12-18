@@ -469,7 +469,7 @@ export default function App() {
       {userRole === "driver" && auth.currentUser?.uid ? (
         <DestinationChangePopup driverId={auth.currentUser.uid} />
       ) : null}
-      {/* "Launching soon", passengers and drivers, while switched on. */}
+      {/* The dashboard's banner, passengers and drivers, while switched on. */}
       {userRole ? <ComingSoonPill /> : null}
       </AppErrorBoundary>
       <AlertHost />
