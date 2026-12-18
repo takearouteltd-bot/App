@@ -362,7 +362,7 @@ export default function DriverHomeScreen() {
       setFleetId(data.fleetId || null);
       setPhoneConflict(data.phoneConflict?.message ? data.phoneConflict : null);
       setDriverCard({
-        name: data.firstName || (data.fullName || '').split(' ')[0] || 'Driver',
+        name: data.displayName || data.firstName || (data.fullName || '').split(' ')[0] || 'Driver',
         rating: data.rating || null,
         ratingCount: data.ratingCount || 0,
         vehicle: [data.vehicleColor, data.makeModel].filter(Boolean).join(' ') || null,

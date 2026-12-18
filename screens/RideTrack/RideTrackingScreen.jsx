@@ -244,7 +244,7 @@ export default function RideTrackingScreen() {
       rideId,
       currentUser: { uid: rideData.riderId },
       userType: 'rider',
-      otherUserName: driverData?.fullName || 'Driver',
+      otherUserName: driverData?.displayName || driverData?.fullName || 'Driver',
       otherUserPhoto: driverData?.selfieUrl,
     });
   };
@@ -402,7 +402,7 @@ export default function RideTrackingScreen() {
                       : state.title}
                 </Text>
                 <Text style={TYPE.small} numberOfLines={1}>
-                  {[driverData?.fullName, [driverData?.vehicleColor, driverData?.makeModel].filter(Boolean).join(' ')]
+                  {[driverData?.displayName || driverData?.fullName, [driverData?.vehicleColor, driverData?.makeModel].filter(Boolean).join(' ')]
                     .filter(Boolean)
                     .join(' · ') || 'Your driver'}
                 </Text>
@@ -456,7 +456,7 @@ export default function RideTrackingScreen() {
 
             <View style={{ flex: 1 }}>
               <Text style={styles.driverName} numberOfLines={1}>
-                {driverData.fullName || 'Your driver'}
+                {driverData.displayName || driverData.fullName || 'Your driver'}
               </Text>
               <View style={styles.vehicleRow}>
                 <Text style={[TYPE.small, { flexShrink: 1 }]} numberOfLines={1}>

@@ -62,7 +62,7 @@ export async function loadDriverCard(ride) {
     if (!snap.exists()) return null;
     const d = snap.data();
     return cardView({
-      name: d.firstName || String(d.fullName || d.name || '').split(' ')[0] || 'Driver',
+      name: d.displayName || d.firstName || String(d.fullName || d.name || '').split(' ')[0] || 'Driver',
       photo: d.profileImage || d.selfieUrl || null,
       car: [d.vehicleColor, d.makeModel].filter(Boolean).join(' '),
       registration: d.registrationNumber ? String(d.registrationNumber).toUpperCase() : '',
