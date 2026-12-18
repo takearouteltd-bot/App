@@ -19,6 +19,7 @@ import AppErrorBoundary from "./components/AppErrorBoundary";
 import FollowOnPopup from "./components/FollowOnPopup";
 import DestinationChangePopup from "./components/DestinationChangePopup";
 import ComingSoonPill from "./components/ComingSoonPill";
+import UpdatePrompt from "./components/UpdatePrompt";
 import { installGlobalErrorLogging } from "./utils/errorLog";
 import { confirmDeleteAccount } from "./utils/deleteAccount";
 import * as NativeSplash from "expo-splash-screen";
@@ -471,6 +472,8 @@ export default function App() {
       ) : null}
       {/* The dashboard's banner, passengers and drivers, while switched on. */}
       {userRole ? <ComingSoonPill /> : null}
+      {/* "A new version is ready", for older apps, while switched on. */}
+      {userRole ? <UpdatePrompt /> : null}
       </AppErrorBoundary>
       <AlertHost />
     </StripeProvider>

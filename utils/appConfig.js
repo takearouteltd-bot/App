@@ -188,6 +188,12 @@ export const DEFAULT_APP_CONFIG = {
     comingSoon: 0,
     message: "Launching soon",
   },
+  // "A new version is ready" (components/UpdatePrompt.jsx) for apps older
+  // than minVersion, while ask is 1 (dashboard Settings > App update).
+  update: {
+    ask: 0,
+    minVersion: "",
+  },
 };
 
 function mergeSection(defaults, incoming) {
@@ -206,6 +212,30 @@ function mergeSection(defaults, incoming) {
 function bannerText(value) {
   const words = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
   return words ? words.slice(0, 80) : DEFAULT_APP_CONFIG.launch.message;
+}
+
+// A version like "1.0.54", or "" when what was written isn't one.
+function versionText(value) {
+  const v = typeof value === "string" ? value.trim() : "";
+  return /^\d+(\.\d+){0,3}$/.test(v) ? v : "";
+}
+
+// -1, 0 or 1 as version a is below, the same as or above version b.
+export function compareVersions(a, b) {
+  const pa = String(a).split(".").map((n) => parseInt(n, 10) || 0);
+  const pb = String(b).split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d < 0 ? -1 : 1;
+  }
+  return 0;
+}
+
+// Whether this app (version mine) should be asked to update.
+export function updateWanted(mine, config = currentConfig) {
+  const min = config?.update?.minVersion;
+  if (Number(config?.update?.ask) !== 1 || !min || !versionText(mine)) return false;
+  return compareVersions(mine, min) < 0;
 }
 
 export function normaliseAppConfig(raw) {
@@ -232,6 +262,10 @@ export function normaliseAppConfig(raw) {
     launch: {
       comingSoon: Number(data.launch?.comingSoon) === 1 ? 1 : 0,
       message: bannerText(data.launch?.message),
+    },
+    update: {
+      ask: Number(data.update?.ask) === 1 ? 1 : 0,
+      minVersion: versionText(data.update?.minVersion),
     },
   };
 }
