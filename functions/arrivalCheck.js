@@ -99,10 +99,14 @@ module.exports = ({functions, db, loadAppConfig, distanceKm, sendPush}) => {
       return null;
     }
     const p = returnSettings({returnTrips: ride.returnWaitingPolicy});
-    if (sendPush && ride.riderId) {
-      await sendPush([ride.riderId], {
+    // A phone customer who also has the app is told there, as for the rest
+    // of their booking (fleet.js notifyAppCaller).
+    const uid = ride.riderId || (ride.customer && ride.customer.riderId);
+    if (sendPush && uid) {
+      await sendPush([uid], {
         channelId: "trip-updates",
-        data: {type: "trip", rideId: snap.id},
+        data: {type: ride.riderId ? "trip" : "fleet_booking",
+          rideId: snap.id},
         title: "Your driver is waiting for you",
         body: p.ratePerMinute > 0 && p.maxCharge > 0 ?
           `The first ${p.freeMinutes} minutes are free, then waiting is ` +

@@ -98,7 +98,8 @@
 ====================================== */
 
 const {feeBlocked} = require("./platformFee");
-const {returnSettings, turnPoint, withReturn} = require("./returnTrip");
+const {returnSettings, turnPoint, withReturn, endAddress, asPhone,
+  SAME_PLACE_KM} = require("./returnTrip");
 const {staffLogin} = require("./staffLogins");
 const limits = require("./limits");
 const {adminAllowed} = require("./twoStep");
@@ -448,6 +449,61 @@ module.exports = (deps) => {
   }
 
   /**
+   * The fare for a return trip (returnTrip.js): the way there with its
+   * stops, the turn being one of them, and the way back at its percentage.
+   * @param {Object} raw config/app document data.
+   * @param {Object} there Route to the turn, stops not counting the turn.
+   * @param {Object} back Route home.
+   * @param {string} rideType Vehicle class id.
+   * @return {Object} The ride's fare object.
+   */
+  function returnFareFor(raw, there, back, rideType) {
+    return withReturn(
+        fareFor(raw, Object.assign({}, there, {stops: there.stops + 1}),
+            rideType),
+        fareFor(raw, Object.assign({}, back, {stops: 0}), rideType),
+        returnSettings(raw).pricePercent);
+  }
+
+  /**
+   * The route and prices of a phone booking, one way or out and back.
+   * @param {Object} pickup Point.
+   * @param {Object} to Where they are going.
+   * @param {Array} stops Points on the way there.
+   * @param {boolean} isReturn Out and back.
+   * @return {Promise<Object>} {route: {distanceKm, durationMinutes},
+   *     fareOn(raw, rideType)}
+   */
+  async function phoneRoute(pickup, to, stops, isReturn) {
+    if (!isReturn) {
+      const route = await routeFor(pickup, to, stops);
+      return {route, fareOn: (raw, type) => fareFor(raw, route, type)};
+    }
+    if (distanceKm(pickup, to) <= SAME_PLACE_KM) {
+      throw new HttpsError("invalid-argument", "For a return trip, enter " +
+        "the place they are going to, not the way home.");
+    }
+    const [there, back] = await Promise.all([
+      routeFor(pickup, to, stops), routeFor(to, pickup, [])]);
+    return {route: {distanceKm: there.distanceKm + back.distanceKm,
+      durationMinutes: there.durationMinutes + back.durationMinutes},
+    fareOn: (raw, type) => returnFareFor(raw, there, back, type)};
+  }
+
+  /**
+   * Refuses a new phone return trip while they are switched off
+   * (config/app returnTrips.enabled, the same switch as the app's).
+   * @param {Object} raw config/app document data.
+   */
+  function assertReturnsOn(raw) {
+    if (returnSettings(raw).enabled !== 1) {
+      throw new HttpsError("failed-precondition",
+          "Return trips are switched off. Book it one way, or ask " +
+          "TakeARoute to switch them on.");
+    }
+  }
+
+  /**
    * A fare object for a price the operator agreed on the phone. VAT is
    * taken as included, so the breakdown still adds up.
    * @param {Object} base The worked-out fare.
@@ -560,11 +616,7 @@ module.exports = (deps) => {
       const [there, back] = await Promise.all([
         way(ride.pickupLocation, turn, stops.slice(0, -1)),
         way(turn, ride.dropoffLocation, [])]);
-      // The turn is a stop too.
-      const fare = withReturn(
-          fareFor(raw, Object.assign({}, there, {stops: stops.length}),
-              ride.rideType),
-          fareFor(raw, back, ride.rideType), returnSettings(raw).pricePercent);
+      const fare = returnFareFor(raw, there, back, ride.rideType);
       return {fare, raw, distanceKm: there.distanceKm + back.distanceKm,
         durationMinutes: there.durationMinutes + back.durationMinutes, source};
     }
@@ -3021,7 +3073,7 @@ module.exports = (deps) => {
       fleetName: r.source === "phone" ? (r.fleetName || "") : "",
       bookedVia: r.bookedVia || null,
       pickup: (r.pickupLocation || {}).address || "",
-      dropoff: (r.dropoffLocation || {}).address || "",
+      dropoff: endAddress(r),
       pickupAt: toMillis(r.pickupAt) ||
         (typeof r.pickupAt === "string" ? r.pickupAt : null),
       createdAt: toMillis((r.timestamps || {}).createdAt),
@@ -3319,6 +3371,7 @@ module.exports = (deps) => {
         pickupLocation: place(r.pickupLocation),
         dropoffLocation: place(r.dropoffLocation),
         stops: (r.stops || []).map(place).filter(Boolean),
+        returnTrip: r.returnTrip === true,
         fare: {total: Number(fare.total) || 0,
           fullTotal: Number(fare.fullTotal) || 0,
           agreedPrice: fare.agreedPrice === true},
@@ -3342,13 +3395,23 @@ module.exports = (deps) => {
       throw new HttpsError("invalid-argument",
           "Choose a pickup and a drop-off.");
     }
-    const [route, raw] = await Promise.all([
-      routeFor(pickup, dropoff, stops), phonePricing(me.fleet)]);
+    // Out and back: dropoff is where they are going (returnTrip.js asPhone).
+    const isReturn = Boolean(data && data.returnTrip === true);
+    const [{route, fareOn}, raw] = await Promise.all([
+      phoneRoute(pickup, dropoff, stops, isReturn), phonePricing(me.fleet)]);
     const fares = {};
+    // The way back's part of each price, for the operator to read out.
+    const backs = {};
     BOOKABLE_TYPES.forEach((id) => {
-      fares[id] = fareFor(raw, route, id).total;
+      const fare = fareOn(raw, id);
+      fares[id] = fare.total;
+      if (isReturn) {
+        backs[id] = Number((fare.returnFare *
+          (1 + fare.vatPercent / 100)).toFixed(2));
+      }
     });
     return {
+      ...(isReturn ? {backs} : {}),
       distanceKm: Number(route.distanceKm.toFixed(2)),
       durationMinutes: Math.round(route.durationMinutes),
       currency: (raw.currency || "GBP").toUpperCase(),
@@ -3384,12 +3447,16 @@ module.exports = (deps) => {
           "Enter the customer's phone number.");
     }
     const pickup = point(d.pickup);
-    const dropoff = point(d.dropoff);
-    const stops = (d.stops || []).map(point).filter(Boolean).slice(0, 3);
-    if (!pickup || !dropoff) {
+    // Where they are going, and any stops on the way there. On a return trip
+    // the ride itself ends back at the pickup (returnTrip.js asPhone).
+    const goingTo = point(d.dropoff);
+    const via = (d.stops || []).map(point).filter(Boolean).slice(0, 3);
+    if (!pickup || !goingTo) {
       throw new HttpsError("invalid-argument",
           "Choose a pickup and a drop-off.");
     }
+    const {returnTrip, stops, dropoff} = asPhone(d.returnTrip === true,
+        pickup, via, goingTo);
     const rideType = RIDE_TYPES[d.rideType] ? d.rideType : "RouteMini";
 
     // Now, or a booked time at least a few minutes ahead.
@@ -3432,10 +3499,11 @@ module.exports = (deps) => {
       }
     }
 
-    const [route, raw, cfg] = await Promise.all([
-      routeFor(pickup, dropoff, stops), phonePricing(me.fleet),
-      loadAppConfig()]);
-    let fare = fareFor(raw, route, rideType);
+    const raw = await phonePricing(me.fleet);
+    if (returnTrip) assertReturnsOn(raw);
+    const [{route, fareOn}, cfg] = await Promise.all([
+      phoneRoute(pickup, goingTo, via, returnTrip), loadAppConfig()]);
+    let fare = fareOn(raw, rideType);
     const agreed = d.agreedPrice !== undefined && d.agreedPrice !== null &&
       d.agreedPrice !== "" ? Number(d.agreedPrice) : null;
     if (agreed !== null) {
@@ -3546,7 +3614,10 @@ module.exports = (deps) => {
         completedAt: null},
       cancellation: {by: null, reason: null, at: null},
       rating: {riderToDriver: null, driverToRider: null, feedback: null},
-    }, national ? {bookedVia: "national"} : {}, o.extra || {}));
+    }, returnTrip ? {returnTrip: true,
+      // What waiting at the far end costs, as booked (returnTrip.js).
+      returnWaitingPolicy: returnSettings(raw)} : {},
+    national ? {bookedVia: "national"} : {}, o.extra || {}));
 
     if (appRider) {
       await db.collection("fleets").doc(me.fleetId).collection("customers")
@@ -3561,8 +3632,8 @@ module.exports = (deps) => {
       currency: fare.currency, agreed: agreed !== null, rideId: rideRef.id,
       done: false} : null;
     await rememberCustomer(me.fleetId, {name, phone},
-        [pickup].concat(stops, [dropoff]),
-        {from: pickup, to: dropoff, rideType}, price).catch((error) => {
+        [pickup].concat(via, [goingTo]),
+        {from: pickup, to: goingTo, rideType}, price).catch((error) => {
       console.error("Could not save customer:", error.message);
     });
     return {rideId: rideRef.id,
@@ -3758,6 +3829,7 @@ module.exports = (deps) => {
       pickupLocation: place(r.pickupLocation),
       dropoffLocation: place(r.dropoffLocation),
       stops: (r.stops || []).map(place),
+      returnTrip: r.returnTrip === true,
       pickupAt: r.pickupAt || null,
       dispatchAt: r.dispatchAt || null,
       fare: Number((r.fare && r.fare.total) || 0),
@@ -3789,7 +3861,7 @@ module.exports = (deps) => {
         const shown = (r) => JSON.stringify([toMillis(r.pickupAt),
           (r.pickupLocation || {}).address, (r.dropoffLocation || {}).address,
           (r.stops || []).map((p) => p && p.address), r.rideType,
-          (r.fare || {}).total, r.collectBy, r.notes,
+          r.returnTrip === true, (r.fare || {}).total, r.collectBy, r.notes,
           (r.customer || {}).name, toMillis(r.dispatchAt)]);
         // Only time and places are worth a notification.
         const whereWhen = (r) => JSON.stringify([toMillis(r.pickupAt),
@@ -3906,18 +3978,28 @@ module.exports = (deps) => {
         name: text(d.customer.name, 80), phone}), rev);
     }
     // Where and what.
-    const pickup = d.pickup ? point(d.pickup) : ride.pickupLocation;
-    const dropoff = d.dropoff ? point(d.dropoff) : ride.dropoffLocation;
-    const stops = d.stops ? d.stops.map(point).filter(Boolean).slice(0, 3) :
+    // As the form has it: where they are going, and the stops on the way
+    // there (returnTrip.js asPhone). Left out, returnTrip stays as booked.
+    const wasReturn = ride.returnTrip === true;
+    const isReturn = d.returnTrip === undefined ? wasReturn :
+      d.returnTrip === true;
+    const oldTo = turnPoint(ride) || ride.dropoffLocation;
+    const oldVia = wasReturn ? (ride.stops || []).slice(0, -1) :
       ride.stops || [];
-    if (!pickup || !dropoff) {
+    const pickup = d.pickup ? point(d.pickup) : ride.pickupLocation;
+    const goingTo = d.dropoff ? point(d.dropoff) : oldTo;
+    const via = d.stops ? d.stops.map(point).filter(Boolean).slice(0, 3) :
+      oldVia;
+    if (!pickup || !goingTo) {
       throw new HttpsError("invalid-argument",
           "Choose a pickup and a drop-off.");
     }
+    const {stops, dropoff} = asPhone(isReturn, pickup, via, goingTo);
     const rideType = RIDE_TYPES[d.rideType] ? d.rideType :
       ride.rideType;
     const key = (p) => p ? `${p.latitude},${p.longitude}` : "";
-    const moved = key(pickup) !== key(ride.pickupLocation) ||
+    const moved = isReturn !== wasReturn ||
+      key(pickup) !== key(ride.pickupLocation) ||
       key(dropoff) !== key(ride.dropoffLocation) ||
       stops.map(key).join("|") !== (ride.stops || []).map(key).join("|");
     const priceGiven = d.agreedPrice !== undefined;
@@ -3928,9 +4010,18 @@ module.exports = (deps) => {
           "Enter a price above zero, or leave it empty.");
     }
     if (moved || rideType !== ride.rideType || priceGiven) {
-      const [route, raw] = await Promise.all([
-        routeFor(pickup, dropoff, stops), phonePricing(ride.fleetId)]);
-      let fare = fareFor(raw, route, rideType);
+      const raw = await phonePricing(ride.fleetId);
+      // One already booked can still be changed if they are switched off.
+      if (isReturn && !wasReturn) assertReturnsOn(raw);
+      const {route, fareOn} = await phoneRoute(pickup, goingTo, via, isReturn);
+      let fare = fareOn(raw, rideType);
+      if (isReturn && !wasReturn) {
+        update.returnTrip = true;
+        update.returnWaitingPolicy = returnSettings(raw);
+      } else if (!isReturn && wasReturn) {
+        update.returnTrip = FieldValue.delete();
+        update.returnWaitingPolicy = FieldValue.delete();
+      }
       // Keep an agreed price unless the office cleared or changed it.
       const keep = !priceGiven && ride.fare && ride.fare.agreedPrice === true ?
         Number(ride.fare.total) : null;
@@ -5504,7 +5595,7 @@ module.exports = (deps) => {
               bookedBy: {fleetId: ride.fleetId,
                 fleetName: ride.fleetName || ""},
               pickupLocation: {address: at(ride.pickupLocation)},
-              dropoffLocation: {address: at(ride.dropoffLocation)},
+              dropoffLocation: {address: endAddress(ride)},
               fare: {total: Number((ride.fare || {}).total) || 0},
               finalTotal: ride.finalTotal || null,
               collectBy: ride.collectBy || "cash",
@@ -5687,7 +5778,8 @@ module.exports = (deps) => {
         const amountPence = fareOf(r);
         return {
           description: [when, `${place(r.pickupLocation)} to ` +
-            place(r.dropoffLocation), who ? `(${who})` : ""]
+            (turnPoint(r) ? `${place(turnPoint(r))} and back` :
+              place(r.dropoffLocation)), who ? `(${who})` : ""]
               .filter(Boolean).join(" "),
           quantity: 1, unitPence: amountPence, amountPence, rideId: snap.id,
         };

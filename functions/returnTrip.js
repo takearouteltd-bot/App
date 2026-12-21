@@ -14,6 +14,10 @@
    so a driver on an older app sees an ordinary trip with stops and can
    still do it.
 
+   An office books one on the phone too (fleet.js bookPhoneJob): it gives the
+   place they are going to as the drop-off with returnTrip true, and asPhone
+   below turns that into the shape above.
+
    The price: the way out is an ordinary trip (class prices, each stop
    charged, minimum fare), and the way back is priced as a trip of its own
    at returnTrips.pricePercent of the normal price, with no stop charge and
@@ -104,6 +108,34 @@ function turnPoint(ride) {
 }
 
 /**
+ * Where a trip goes, in words: a return trip ends at its own pickup, so it
+ * says the place it turns round at.
+ * @param {Object} ride Ride data.
+ * @return {string} Address, or "".
+ */
+function endAddress(ride) {
+  const turn = turnPoint(ride);
+  return turn ? `${turn.address || "Stop"}, then back` :
+    (ride && ride.dropoffLocation && ride.dropoffLocation.address) || "";
+}
+
+/**
+ * The route fields of a phone booking. The office gives where they are going
+ * as the drop-off; on a return trip that is the last stop, and the drop-off
+ * is the pickup again.
+ * @param {boolean} isReturn Out and back.
+ * @param {Object} pickup Point.
+ * @param {Array<Object>} stops Points on the way there.
+ * @param {Object} to Where they are going.
+ * @return {Object} {returnTrip, stops, dropoff}
+ */
+function asPhone(isReturn, pickup, stops, to) {
+  return isReturn ?
+    {returnTrip: true, stops: stops.concat([to]), dropoff: pickup} :
+    {returnTrip: false, stops, dropoff: to};
+}
+
+/**
  * Why a booking is not a return trip we can take, or null.
  * @param {Object} ride Ride data.
  * @param {Object} raw config/app data.
@@ -184,4 +216,5 @@ function returnWaiting(ride) {
 }
 
 module.exports = {returnSettings, returnRefusal, withReturn, farePart,
-  returnWaiting, turnPoint, onWayOut, SAME_PLACE_KM, TURN_LIMIT_M};
+  returnWaiting, turnPoint, onWayOut, endAddress, asPhone, SAME_PLACE_KM,
+  TURN_LIMIT_M};

@@ -17,6 +17,8 @@
    fromFleet and senderName say which office sent it.
    ====================================== */
 
+const {endAddress} = require("./returnTrip");
+
 module.exports = (deps) => {
   const {functions, db, FieldValue, text, toE164, assertFleetManager,
     sendPush} = deps;
@@ -162,7 +164,7 @@ module.exports = (deps) => {
       } else {
         const x = ride.data();
         trip = {pickup: (x.pickupLocation || {}).address || "",
-          dropoff: (x.dropoffLocation || {}).address || "",
+          dropoff: endAddress(x),
           fare: (x.fare || {}).total || 0, driverId: x.driverId || null};
       }
     }

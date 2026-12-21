@@ -175,6 +175,38 @@ const withStop = await book(ON, { customer: { phone: '07700900697', name: 'Pat' 
 assert.equal(journey(await card()).prices.RouteMini.total, 12, 'a journey with a stop does not change the A to B price');
 await ON.call('cancelFleetBooking', { rideId: withStop.rideId });
 
+step('a return trip on the phone: refused while off; then drivers see it, take it and wait at the far end');
+const FAR = { latitude: 52.4500, longitude: -1.7500, address: 'Birmingham Airport' };
+const RAY = { customer: { phone: '07700900696', name: 'Ray' }, dropoff: FAR, returnTrip: true };
+await assert.rejects(book(ON, RAY), /switched off/);
+await adminSet('config/app', { returnTrips: { enabled: 1, freeMinutes: 10 } }, true);
+const plain = await ON.call('quoteFleetBooking', { pickup: PICK, dropoff: FAR });
+const both = await ON.call('quoteFleetBooking', { pickup: PICK, dropoff: FAR, returnTrip: true });
+assert.ok(Math.abs(both.fares.RouteMini - plain.fares.RouteMini * 1.5) < 0.02, 'half price back (no stop price set)');
+const back = await book(ON, RAY);
+assert.equal(back.fare, both.fares.RouteMini);
+r = await ride(back.rideId);
+assert.equal(r.returnTrip, true); assert.equal(r.dropoffLocation.address, PICK.address); assert.equal(r.stops[0].address, FAR.address);
+assert.equal(r.returnWaitingPolicy.freeMinutes, 10);
+const backOffer = await until(async () => { const s = await getDoc(doc(DI.db, 'fleetJobOffers', back.rideId)).catch(() => null); return s?.exists() ? s.data() : null; }, 'the offer');
+assert.equal(backOffer.returnTrip, true, 'the driver sees Return trip');
+assert.equal((await ON.call('fleetLookupCaller', { phone: '07700900696' })).liveJobs[0].dropoff, 'Birmingham Airport, then back');
+const backRef = doc(DI.db, 'rides', back.rideId);
+await updateDoc(backRef, claim(di));
+await updateDoc(backRef, { status: 'arrived', arrivedAt: serverTimestamp() });
+await updateDoc(backRef, { status: 'ongoing', startedAt: serverTimestamp() });
+await adminSet(`drivers/${di}`, { location: FAR, lastUpdated: new Date() }, true);
+await updateDoc(backRef, { stopsCompleted: 1, returnArrivedAt: serverTimestamp() });
+r = await until(async () => { const x = await ride(back.rideId); return x.returnWaitCheck ? x : null; }, 'waiting checked');
+assert.equal(r.returnWaitCheck.ok, true);
+// As if they had arrived half an hour ago: 20 paid minutes at 25p.
+await adminSet(`rides/${back.rideId}`, { returnArrivedAt: new Date(Date.now() - 30 * 60000 + 5000) }, true);
+await updateDoc(backRef, { returnLeftAt: serverTimestamp() });
+await updateDoc(backRef, { status: 'completed', completedAt: serverTimestamp(), cashCollected: true });
+r = await until(async () => { const x = await ride(back.rideId); return x.fare.finalTotal !== undefined ? x : null; }, 'priced at the end');
+assert.equal(r.fare.waitingCharge, 5); assert.equal(r.fare.finalTotal, Math.round((back.fare + 5) * 100) / 100);
+await place(di, NEAR);
+
 step('booking in progress: a caller\'s live jobs show by number, desk sees all, a fleet sees its own and the desk\'s only');
 const OC = mk('ownerC');
 const third = await makeFleet('Third Cars', 'third-nat@test.dev', '07700900603', OC);

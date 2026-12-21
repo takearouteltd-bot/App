@@ -39,8 +39,9 @@ const RIDER_PUBLIC_FIELDS = ["fullName", "firstName", "lastName", "name",
    customer's number can never come along by accident. */
 const OFFER_FIELDS = ["source", "fleetId", "fleetName", "status", "rideType",
   "bidding", "dispatch", "declinedBy", "blockedDriverIds", "pickupLocation",
-  "dropoffLocation", "stops", "route", "fare", "fareEstimate", "offeredFare",
-  "currency", "notes", "paymentMethod", "payment", "collectBy", "account",
+  "dropoffLocation", "stops", "returnTrip", "route", "fare", "fareEstimate",
+  "offeredFare", "currency", "notes", "paymentMethod", "payment", "collectBy",
+  "account",
   "pickupAt", "femaleDriverOnly", "cityId", "cityName", "waitingPolicy",
   "cancellationPolicy", "timestamps", "bidJob", "bookedVia"];
 

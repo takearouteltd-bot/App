@@ -6,7 +6,7 @@ const {feeBlocked} = require("./platformFee");
 const {membershipOn} = require("./membershipSwitch");
 const {arrivalUnconfirmed} = require("./arrivalCheck");
 const {endedEarlyFare} = require("./earlyEnd");
-const {returnSettings, returnRefusal, returnWaiting} =
+const {returnSettings, returnRefusal, returnWaiting, endAddress} =
   require("./returnTrip");
 const {passengerName, receiptName} = require("./driverName");
 const admin = require("firebase-admin");
@@ -5729,7 +5729,7 @@ function buildReceipt(ride, rideId, extra) {
       </tr>`).join("");
 
   const pickup = (ride.pickupLocation && ride.pickupLocation.address) || "";
-  const dropoff = (ride.dropoffLocation && ride.dropoffLocation.address) || "";
+  const dropoff = endAddress(ride);
   const distance = ride.route && ride.route.distanceKm ?
     `${ride.route.distanceKm} km` : "";
   const duration = ride.route && ride.route.durationMinutes ?
