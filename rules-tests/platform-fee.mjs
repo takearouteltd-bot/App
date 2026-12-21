@@ -143,6 +143,22 @@ assert.equal((await feeOn(cc)).chargedTo, 'fleet_wallet');
 assert.ok(near(await wallet('fleetFee', 'fleetWallets'), -0.25));
 assert.equal((await adminGet(`drivers/${company}`)).feeDebt, undefined, 'no grace for company drivers');
 
+step('a fleet on a fixed monthly price: no fee for its company or self-employed drivers, on app or National booking centre jobs');
+await adminSet('fleets/fleetFixed', { name: 'Fixed Cars', billingPlan: 'monthly', monthlyFee: 200 });
+await adminSet('drivers/fixedCo', { approved: true, fleetId: 'fleetFixed', fleetDriverType: 'company', firstName: 'Fc' });
+await adminSet('drivers/fixedSelf', { approved: true, fleetId: 'fleetFixed', fleetDriverType: 'self', firstName: 'Fs' });
+await noFee(await done('fixedCo'));
+await noFee(await done('fixedSelf'));
+await noFee(await done('fixedSelf', { source: 'phone', bookedVia: 'national', fleetId: 'desk' }));
+assert.equal(await wallet('fleetFixed', 'fleetWallets'), 0);
+assert.equal(await wallet('fixedSelf'), 0);
+
+step('a monthly price of 0 is no fixed price, and per driver is not either: the fee is charged');
+await adminSet('fleets/fleetFixed', { monthlyFee: 0 }, true);
+assert.equal((await feeOn(await done('fixedCo'))).chargedTo, 'fleet_wallet');
+await adminSet('fleets/fleetFixed', { billingPlan: 'per_driver', monthlyFee: null }, true);
+assert.equal((await feeOn(await done('fixedSelf'))).chargedTo, 'driver_wallet');
+
 step('reaching the owed limit starts the grace period; the driver cannot clear it');
 await feeOn(await done(drv)); await feeOn(await done(drv));
 assert.ok(near(await wallet(drv), -1));

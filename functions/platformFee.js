@@ -8,6 +8,10 @@
    pay it (the fleet pays its subscription), nor do cancelled or no-show
    jobs (only a completed job is charged).
 
+   A fleet on a fixed monthly price pays that instead of the fee: none of
+   its drivers, company or self-employed, pays it on any job (Dec 2026).
+   A monthly price of 0 is no fixed price, so its drivers pay the fee.
+
    Admin: Settings > Platform fee, config/app.platformFee
      enabled    0 off / 1 on
      amount     the fee per job
@@ -77,6 +81,16 @@ function feeApplies(ride) {
 function feeFleet(driver) {
   return driver && driver.fleetId && driver.fleetDriverType !== "self" ?
     driver.fleetId : null;
+}
+
+/**
+ * A fleet that pays a fixed price each month, so no fee per ride.
+ * @param {?Object} fleet Fleet data.
+ * @return {boolean} Its drivers pay no platform fee.
+ */
+function fixedPriceFleet(fleet) {
+  return Boolean(fleet && fleet.billingPlan === "monthly" &&
+    Number(fleet.monthlyFee) > 0);
 }
 
 /**
@@ -177,6 +191,12 @@ module.exports = ({functions, db, stripe, STRIPE_SECRETS, sendPush,
         const rideRef = change.after.ref;
         const driverSnap = await db.collection("drivers").doc(driverId).get();
         const driver = driverSnap.exists ? driverSnap.data() : {};
+        // Whichever kind of driver: the fixed price covers them all.
+        if (driver.fleetId) {
+          const fleet = await db.collection("fleets").doc(driver.fleetId)
+              .get();
+          if (fleet.exists && fixedPriceFleet(fleet.data())) return null;
+        }
         const fleetId = feeFleet(driver);
         const walletRef = fleetId ?
           db.collection("fleetWallets").doc(fleetId) :
@@ -370,3 +390,4 @@ module.exports = ({functions, db, stripe, STRIPE_SECRETS, sendPush,
 module.exports.feeSettings = feeSettings;
 module.exports.feeApplies = feeApplies;
 module.exports.feeBlocked = feeBlocked;
+module.exports.fixedPriceFleet = fixedPriceFleet;
