@@ -157,7 +157,21 @@ step('a monthly price of 0 is no fixed price, and per driver is not either: the 
 await adminSet('fleets/fleetFixed', { monthlyFee: 0 }, true);
 assert.equal((await feeOn(await done('fixedCo'))).chargedTo, 'fleet_wallet');
 await adminSet('fleets/fleetFixed', { billingPlan: 'per_driver', monthlyFee: null }, true);
-assert.equal((await feeOn(await done('fixedSelf'))).chargedTo, 'driver_wallet');
+const before = await wallet('fleetFixed', 'fleetWallets');
+const shared = await feeOn(await done('fixedSelf'));
+assert.equal(shared.chargedTo, 'driver_wallet');
+
+step('a self-employed driver pays the whole fee and their fleet gets its share: 10p, or what the admin set; none for a company driver');
+assert.equal(shared.amount, 0.25); assert.equal(shared.fleetShare, 0.1); assert.equal(shared.shareFleetId, 'fleetFixed');
+assert.ok(near(await wallet('fixedSelf'), -0.25), 'the driver pays the whole fee');
+assert.ok(near(await wallet('fleetFixed', 'fleetWallets') - before, 0.1));
+assert.ok((await list('fleetWallets/fleetFixed/transactions')).some((d) => val(d.fields.type) === 'fee_share'));
+await adminSet('fleets/fleetFixed', { feeShare: 0.05 }, true);
+assert.equal((await feeOn(await done('fixedSelf'))).fleetShare, 0.05);
+await adminSet('fleets/fleetFixed', { feeShare: 0 }, true);
+assert.equal((await feeOn(await done('fixedSelf'))).fleetShare, undefined);
+await adminSet('fleets/fleetFixed', { feeShare: 0.1 }, true);
+assert.equal((await feeOn(await done('fixedCo'))).fleetShare, undefined);
 
 step('reaching the owed limit starts the grace period; the driver cannot clear it');
 await feeOn(await done(drv)); await feeOn(await done(drv));

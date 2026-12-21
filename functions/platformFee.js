@@ -12,6 +12,12 @@
    its drivers, company or self-employed, pays it on any job (Dec 2026).
    A monthly price of 0 is no fixed price, so its drivers pay the fee.
 
+   A fleet on commission gets a share of the fee its self-employed drivers
+   pay (fleets/{id}.feeShare, 10p unless an admin changes it): the driver
+   still pays the whole fee, the share goes to the fleet's wallet in the
+   same write, and TakeARoute keeps the rest. None for company drivers: the
+   fleet pays that fee itself.
+
    Admin: Settings > Platform fee, config/app.platformFee
      enabled    0 off / 1 on
      amount     the fee per job
@@ -91,6 +97,24 @@ function feeFleet(driver) {
 function fixedPriceFleet(fleet) {
   return Boolean(fleet && fleet.billingPlan === "monthly" &&
     Number(fleet.monthlyFee) > 0);
+}
+
+// The fleet's part of a self-employed driver's fee, until an admin sets it.
+const DEFAULT_FEE_SHARE = 0.10;
+
+/**
+ * What the fleet gets of the fee on a self-employed driver's job.
+ * @param {?Object} fleet Fleet data.
+ * @param {number} amount The fee.
+ * @return {number} Pounds, never more than the fee.
+ */
+function fleetShare(fleet, amount) {
+  if (!fleet || fleet.closedAt || fixedPriceFleet(fleet)) return 0;
+  const raw = fleet.feeShare;
+  const set = raw === undefined || raw === null || raw === "" ?
+    DEFAULT_FEE_SHARE : Number(raw);
+  if (!Number.isFinite(set) || set <= 0) return 0;
+  return round2(Math.min(set, amount));
 }
 
 /**
@@ -192,12 +216,18 @@ module.exports = ({functions, db, stripe, STRIPE_SECRETS, sendPush,
         const driverSnap = await db.collection("drivers").doc(driverId).get();
         const driver = driverSnap.exists ? driverSnap.data() : {};
         // Whichever kind of driver: the fixed price covers them all.
+        let fleet = null;
         if (driver.fleetId) {
-          const fleet = await db.collection("fleets").doc(driver.fleetId)
+          const snap = await db.collection("fleets").doc(driver.fleetId)
               .get();
-          if (fleet.exists && fixedPriceFleet(fleet.data())) return null;
+          fleet = snap.exists ? snap.data() : null;
+          if (fixedPriceFleet(fleet)) return null;
         }
         const fleetId = feeFleet(driver);
+        // A self-employed driver's fleet gets its part of the fee.
+        const share = !fleetId && fleet ? fleetShare(fleet, fee.amount) : 0;
+        const shareRef = share > 0 ?
+          db.collection("fleetWallets").doc(driver.fleetId) : null;
         const walletRef = fleetId ?
           db.collection("fleetWallets").doc(fleetId) :
           db.collection("driverWallets").doc(driverId);
@@ -210,6 +240,22 @@ module.exports = ({functions, db, stripe, STRIPE_SECRETS, sendPush,
           const wallet = await tx.get(walletRef);
           const was = wallet.exists ?
             Number(wallet.data().availableBalance) || 0 : 0;
+          if (shareRef) {
+            tx.set(shareRef, {
+              availableBalance: FieldValue.increment(share),
+              totalFeeShare: FieldValue.increment(share),
+              updatedAt: FieldValue.serverTimestamp(),
+            }, {merge: true});
+            tx.set(shareRef.collection("transactions").doc(), {
+              type: "fee_share",
+              amount: share,
+              rideId,
+              driverId,
+              status: "cleared",
+              description: "Your share of TakeARoute's fee",
+              createdAt: FieldValue.serverTimestamp(),
+            });
+          }
           if (wallet.exists) {
             tx.update(walletRef, {
               availableBalance: FieldValue.increment(-fee.amount),
@@ -246,6 +292,10 @@ module.exports = ({functions, db, stripe, STRIPE_SECRETS, sendPush,
             paymentMethod: after.paymentMethod || after.collectBy || null,
             at: FieldValue.serverTimestamp(),
           };
+          if (share > 0) {
+            record.fleetShare = share;
+            record.shareFleetId = driver.fleetId;
+          }
           tx.update(rideRef, {platformFee: record});
           // One row per job for TakeARoute's own takings.
           tx.set(db.collection("platformFees").doc(rideId), Object.assign({
@@ -391,3 +441,4 @@ module.exports.feeSettings = feeSettings;
 module.exports.feeApplies = feeApplies;
 module.exports.feeBlocked = feeBlocked;
 module.exports.fixedPriceFleet = fixedPriceFleet;
+module.exports.fleetShare = fleetShare;
