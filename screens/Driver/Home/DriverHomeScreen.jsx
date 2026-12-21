@@ -178,6 +178,7 @@ export default function DriverHomeScreen() {
   const [fleetHint, setFleetHint] = useState(null);
   // Another driver account has this number (functions/phoneOwners.js).
   const [phoneConflict, setPhoneConflict] = useState(null);
+  const [colourMissing, setColourMissing] = useState(false);
   // The class this driver's vehicle was approved as. Decides which jobs they
   // are shown; see constants/vehicleClasses.js.
   const [vehicleType, setVehicleType] = useState(null);
@@ -361,6 +362,7 @@ export default function DriverHomeScreen() {
       setMinJobFare(Number(data.minJobFare) > 0 ? Number(data.minJobFare) : null);
       setFleetId(data.fleetId || null);
       setPhoneConflict(data.phoneConflict?.message ? data.phoneConflict : null);
+      setColourMissing(data.approved === true && Boolean(data.makeModel) && !data.vehicleColor);
       setDriverCard({
         name: data.displayName || data.firstName || (data.fullName || '').split(' ')[0] || 'Driver',
         rating: data.rating || null,
@@ -1565,6 +1567,17 @@ export default function DriverHomeScreen() {
             accessibilityRole="button"
           >
             <Banner tone="warning" icon="call-outline" title="Phone number already registered" body={phoneConflict.message} />
+          </TouchableOpacity>
+        ) : null}
+
+        {colourMissing ? (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => navigation.navigate('Account', { screen: 'VehicleInformation' })}
+            style={styles.docAlert}
+            accessibilityRole="button"
+          >
+            <Banner tone="info" icon="color-palette-outline" title="What colour is your car?" body="Passengers look for it when you arrive. Tap to add it." />
           </TouchableOpacity>
         ) : null}
 

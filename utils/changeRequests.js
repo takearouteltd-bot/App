@@ -5,7 +5,7 @@
 //
 // changeRequests/{id}:
 //   driverId, driverName, kind: 'detail' | 'document',
-//   field, fieldLabel, currentValue, requestedValue, fileUrl,
+//   field ('selfieUrl' = the photo passengers see, kind 'document'), fieldLabel, currentValue, requestedValue, fileUrl,
 //   note, status: 'pending' | 'approved' | 'rejected',
 //   adminNote, createdAt, decidedAt, decidedBy
 import { useEffect, useState } from 'react';

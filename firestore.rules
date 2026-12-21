@@ -180,7 +180,8 @@ service cloud.firestore {
             data.get("fileUrl", null) == null
           ) || (
             data.kind == "document" &&
-            data.field in driverFileUrlNames() &&
+            /* selfieUrl: a new photo for passengers to see. */
+            (data.field in driverFileUrlNames() || data.field == "selfieUrl") &&
             data.get("fileUrl", null) is string &&
             ownFileUrl(data.driverId, data.fileUrl) &&
             data.fileUrl.matches(".*/o/drivers%2F[^%]+%2Fpending%2F.*") &&
@@ -278,8 +279,21 @@ service cloud.firestore {
            admin changes it ("Change car" on the dashboard), after checking
            the new car's papers (Dec 2026). */
         "registrationNumber", "vehicleRegistration", "makeModel",
-        "vehicleMake", "vehicleModel", "vehicleColor"
+        "vehicleMake", "vehicleModel", "vehicleColor",
+        /* The photo passengers check the driver by: a new one is a change
+           request an admin approves (Dec 2026). */
+        "selfieUrl", "profileImage"
       ];
+    }
+
+    /* A driver who joined before sign-up asked for the car's colour adds it
+       once. Changing it afterwards is the office's. */
+    function driverAddsColour() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(["vehicleColor"]) &&
+        resource.data.get("vehicleColor", null) in [null, ""] &&
+        request.resource.data.vehicleColor is string &&
+        request.resource.data.vehicleColor.size() > 0 &&
+        request.resource.data.vehicleColor.size() <= 20;
     }
 
     /* What never sits on drivers/{id}, because every signed-in user can read
@@ -493,7 +507,8 @@ service cloud.firestore {
               /* No flag yet (just started signing up) = not handed in. */
               resource.data.get("onboardingComplete", false) != true ||
               !request.resource.data.diff(resource.data).affectedKeys()
-                .hasAny(protectedDriverFields())
+                .hasAny(protectedDriverFields()) ||
+              driverAddsColour()
             )
           )
         )

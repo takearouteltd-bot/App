@@ -3,11 +3,14 @@ import { View, StyleSheet, RefreshControl, Linking } from "react-native";
 import { Text } from "../../../components/ui/Text";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { getAuth } from "firebase/auth";
-import { doc, getDoc, getFirestore } from "firebase/firestore";
+import { doc, getDoc, getFirestore, updateDoc } from "firebase/firestore";
 import {
   COLORS, TYPE, SPACE, RADIUS,
-  Screen, ScreenHeader, Section, Card, RowGroup, StatRow, StatusPill, SkeletonList, Banner, FadeIn,
+  Screen, ScreenHeader, Section, Card, RowGroup, StatRow, StatusPill, SkeletonList, Banner, Button, FadeIn,
 } from '../../../components/ui/kit';
+import { Alert } from '../../../components/ui/alert';
+import CarColourPicker from '../../../components/driver/CarColourPicker';
+import { haptics } from '../../../utils/haptics';
 import { VEHICLE_CLASSES } from '../../../constants/vehicleClasses';
 
 // The one class table the app matches jobs with, plus an icon per class.
@@ -32,6 +35,8 @@ export default function VehicleInformationScreen({ navigation }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [colour, setColour] = useState('');
+  const [savingColour, setSavingColour] = useState(false);
 
   const fetchVehicleInfo = async () => {
     if (!user?.uid) {
@@ -61,6 +66,24 @@ export default function VehicleInformationScreen({ navigation }) {
   useEffect(() => {
     fetchVehicleInfo();
   }, [user?.uid]);
+
+  // Asked once of drivers who joined before sign-up asked for it. After that
+  // only the office changes it (firestore.rules driverAddsColour).
+  const saveColour = async () => {
+    if (!colour || !user?.uid) return;
+    setSavingColour(true);
+    try {
+      await updateDoc(doc(db, "drivers", user.uid), { vehicleColor: colour });
+      haptics.success();
+      setDriver((d) => ({ ...d, vehicleColor: colour }));
+    } catch (error) {
+      console.log("Car colour not saved:", error);
+      haptics.error();
+      Alert.alert("Not saved", "Check your connection and try again.");
+    } finally {
+      setSavingColour(false);
+    }
+  };
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -132,6 +155,24 @@ export default function VehicleInformationScreen({ navigation }) {
         />
       </Card>
 
+      {driver && !driver.vehicleColor ? (
+        <Section title="What colour is your car?">
+          <Card>
+            <Text style={[TYPE.small, { marginBottom: SPACE[4] }]}>
+              Passengers look for it when you arrive. Pick the closest one.
+            </Text>
+            <CarColourPicker value={colour} onChange={setColour} />
+            <Button
+              title={colour ? `Save ${colour.toLowerCase()}` : "Save"}
+              onPress={saveColour}
+              disabled={!colour}
+              loading={savingColour}
+              style={{ marginTop: SPACE[4] }}
+            />
+          </Card>
+        </Section>
+      ) : null}
+
       <Section title="Ride category">
         <Card>
           <View style={styles.categoryHeader}>
@@ -155,6 +196,7 @@ export default function VehicleInformationScreen({ navigation }) {
         <RowGroup
           items={[
             { icon: "car-outline", iconColor: COLORS.midnight, title: "Make and model", detail: formatValue(makeModel) },
+            { icon: "color-palette-outline", iconColor: COLORS.midnight, title: "Colour", detail: formatValue(driver?.vehicleColor) },
             { icon: "card-outline", iconColor: COLORS.midnight, title: "Registration", detail: formatValue(registration) },
             { icon: "calendar-outline", iconColor: COLORS.midnight, title: "Year", detail: formatValue(year) },
             { icon: "pricetag-outline", iconColor: COLORS.midnight, title: "Ride category", detail: formatValue(heroLabel) },

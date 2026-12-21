@@ -31,8 +31,8 @@ const CHECKS = [
   },
   {
     step: 3,
-    ok: (d) => !!(d.makeModel && d.registrationNumber && d.vehicleType && d.motUrl && d.vehicleLicenceUrl && d.insuranceUrl && d.v5cUrl),
-    summary: (d) => [d.makeModel, d.registrationNumber].filter(Boolean).join(" · "),
+    ok: (d) => !!(d.makeModel && d.registrationNumber && d.vehicleColor && d.vehicleType && d.motUrl && d.vehicleLicenceUrl && d.insuranceUrl && d.v5cUrl),
+    summary: (d) => [[d.vehicleColor, d.makeModel].filter(Boolean).join(" "), d.registrationNumber].filter(Boolean).join(" · "),
   },
   {
     step: 4,

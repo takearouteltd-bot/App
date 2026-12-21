@@ -14,7 +14,8 @@ import { Alert } from '../../../components/ui/alert';
 import { watchMyDriverRecord } from '../../../utils/driverPrivate';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from '../../../config/firebase';
-import { submitChangeRequest, useChangeRequests } from '../../../utils/changeRequests';
+import { captureSelfie } from '../../../helpers/uploadPicker';
+import { submitChangeRequest, uploadPendingDocument, useChangeRequests } from '../../../utils/changeRequests';
 import {
   COLORS, TYPE, SPACE, Screen, ScreenHeader, Section, Card, ListRow, StatusPill, Button, Field, SkeletonList,
   Avatar, formatWhen, Banner, FadeIn,
@@ -45,6 +46,7 @@ export default function DriverPersonalInformationScreen({ navigation }) {
   const [newValue, setNewValue] = useState('');
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
+  const [sendingPhoto, setSendingPhoto] = useState(false);
   const { items, pendingFor } = useChangeRequests(driverId);
 
   useEffect(() => {
@@ -108,6 +110,36 @@ export default function DriverPersonalInformationScreen({ navigation }) {
     }
   };
 
+  // The photo passengers see. Taken live with the front camera, as at sign-up,
+  // and shown to passengers only once TakeARoute has checked it.
+  const newPhoto = async () => {
+    const asset = await captureSelfie();
+    if (!asset) return;
+    if (asset.error) {
+      Alert.alert('Camera needed', asset.error);
+      return;
+    }
+    setSendingPhoto(true);
+    try {
+      const fileUrl = await uploadPendingDocument(driverId, 'selfie', asset);
+      await submitChangeRequest(driverId, valueOf(driver, 'fullName'), {
+        kind: 'document',
+        field: 'selfieUrl',
+        fieldLabel: 'Profile photo',
+        currentValue: driver.selfieUrl || null,
+        fileUrl,
+      });
+      haptics.success();
+      Alert.alert('Photo sent', 'We will check it and let you know. Passengers see your current photo until then.');
+    } catch (error) {
+      console.log('Photo request error:', error);
+      haptics.error();
+      Alert.alert('Photo not sent', 'Check your connection and try again.');
+    } finally {
+      setSendingPhoto(false);
+    }
+  };
+
   if (!driver) {
     return (
       <Screen scroll={false}>
@@ -121,8 +153,10 @@ export default function DriverPersonalInformationScreen({ navigation }) {
   const recent = items.filter((r) => r.kind === 'detail').slice(0, 5);
   // The newest document request refused and not yet replaced. Items are newest
   // first, so the first per document is its latest.
+  const photoPending = pendingFor('selfieUrl');
+  const lastPhoto = items.find((r) => r.field === 'selfieUrl');
   const refusedDoc = items.find(
-    (r, i) => r.kind === 'document' && r.status === 'rejected' && items.findIndex((x) => x.field === r.field) === i
+    (r, i) => r.kind === 'document' && r.field !== 'selfieUrl' && r.status === 'rejected' && items.findIndex((x) => x.field === r.field) === i
   );
 
   return (
@@ -176,6 +210,21 @@ export default function DriverPersonalInformationScreen({ navigation }) {
 
           <Section title="Your details">
             <Card flush>
+              <ListRow
+                icon="camera-outline"
+                title="Photo passengers see"
+                detail={
+                  sendingPhoto
+                    ? 'Sending your photo…'
+                    : photoPending
+                    ? 'We are checking your new photo'
+                    : lastPhoto?.status === 'rejected'
+                    ? `Not accepted${lastPhoto.adminNote ? `: ${lastPhoto.adminNote}` : ''}. Tap to take another`
+                    : 'Tap to take a new one'
+                }
+                onPress={photoPending || sendingPhoto ? undefined : newPhoto}
+                right={photoPending ? <StatusPill status="pending" label="Pending" /> : undefined}
+              />
               {DETAILS.map((item, i) => {
                 const pending = pendingFor(item.field);
                 const isEditing = editing === item.field;

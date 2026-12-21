@@ -100,6 +100,7 @@ const cr = (x) => addDoc(collection(D.db, 'changeRequests'), {
 });
 await cr({});
 await cr({ kind: 'document', field: 'motUrl', fieldLabel: 'MOT', requestedValue: '2027-05-01', fileUrl: STORE(drv, 'pending%2Fmot_1.jpg'), note: 'expiryKey:mot' });
+await cr({ kind: 'document', field: 'selfieUrl', fieldLabel: 'Profile photo', requestedValue: null, fileUrl: STORE(drv, 'pending%2Fselfie_1.jpg') });
 for (const bad of [{ field: 'approved', requestedValue: 'true' }, { field: 'autoPayout' }, { status: 'approved' },
   { kind: 'document', field: 'motUrl', fileUrl: 'https://evil.example/mot' },
   { kind: 'document', field: 'motUrl', fileUrl: STORE(drv, 'mot.jpg') },
@@ -111,9 +112,16 @@ for (const bad of [{ field: 'approved', requestedValue: 'true' }, { field: 'auto
 
 step('Car and display name: only an admin changes them once the application is in');
 for (const change of [{ registrationNumber: 'ZZ99 ZZZ' }, { vehicleRegistration: 'ZZ99 ZZZ' }, { makeModel: 'Mercedes S-Class' },
-  { vehicleMake: 'Mercedes' }, { vehicleModel: 'S-Class' }, { vehicleColor: 'Gold' }, { displayName: 'Danny' }]) {
+  { vehicleMake: 'Mercedes' }, { vehicleModel: 'S-Class' }, { vehicleColor: 'Gold' }, { displayName: 'Danny' },
+  { selfieUrl: STORE(drv, 'other.jpg') }, { profileImage: STORE(drv, 'other.jpg') }]) {
   await assert.rejects(updateDoc(doc(D.db, 'drivers', drv), change), denied, JSON.stringify(change));
 }
+// A driver who joined before sign-up asked for the colour adds it once.
+await adminSet(`drivers/${drv}`, { vehicleColor: '' }, true);
+await assert.rejects(updateDoc(doc(D.db, 'drivers', drv), { vehicleColor: 'Gold', makeModel: 'Mercedes S-Class' }), denied);
+await assert.rejects(updateDoc(doc(D.db, 'drivers', drv), { vehicleColor: 'x'.repeat(60) }), denied);
+await updateDoc(doc(D.db, 'drivers', drv), { vehicleColor: 'Silver' });
+await assert.rejects(updateDoc(doc(D.db, 'drivers', drv), { vehicleColor: 'Gold' }), denied);
 // Their own settings still save.
 await updateDoc(doc(D.db, 'drivers', drv), { cashJobs: false });
 await updateDoc(doc(A.db, 'drivers', drv), { makeModel: 'Skoda Octavia', registrationNumber: 'CD34 EFG', vehicleColor: 'Black', displayName: 'Danny' });

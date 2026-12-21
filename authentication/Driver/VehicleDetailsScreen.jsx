@@ -7,6 +7,7 @@ import { db, auth } from "../../config/firebase";
 import { selectUploadAsset, uploadDriverFile } from "../../helpers/uploadPicker";
 import { VEHICLE_CLASSES } from "../../constants/vehicleClasses";
 import { Field, SPACE } from "../../components/ui/kit";
+import CarColourPicker from "../../components/driver/CarColourPicker";
 import { ChoiceCard, OnboardingFrame, StepSection, UploadTile } from "../../components/onboarding/kit";
 
 // The icon for each class; ids, names and seats come from constants/vehicleClasses
@@ -36,6 +37,7 @@ export default function VehicleDetailsScreen({ navigation, setOnboardingStatus }
   const [makeModel, setMakeModel] = useState("");
   const [year, setYear] = useState("");
   const [registrationNumber, setRegistrationNumber] = useState("");
+  const [vehicleColor, setVehicleColor] = useState("");
   const [vehicleType, setVehicleType] = useState("");
   const [ownershipType, setOwnershipType] = useState(null); // "company" | "private"
 
@@ -55,6 +57,7 @@ export default function VehicleDetailsScreen({ navigation, setOnboardingStatus }
         setMakeModel(data.makeModel || "");
         setYear(data.year || "");
         setRegistrationNumber(data.registrationNumber || "");
+        setVehicleColor(data.vehicleColor || "");
         setVehicleType(data.vehicleType || "");
         setOwnershipType(data.ownershipType || null);
         setUrls({
@@ -101,6 +104,7 @@ export default function VehicleDetailsScreen({ navigation, setOnboardingStatus }
     !makeModel.trim() && "the make and model",
     !isValidYear(year) && "the year it was made",
     !registrationNumber.trim() && "the registration",
+    !vehicleColor && "the colour",
     !vehicleType && "a vehicle class",
     !ownershipType && "who owns the vehicle",
     !urls.motCert && "the MOT certificate",
@@ -124,6 +128,7 @@ export default function VehicleDetailsScreen({ navigation, setOnboardingStatus }
           makeModel: makeModel.trim(),
           year,
           registrationNumber: registrationNumber.replace(/\s+/g, " ").trim().toUpperCase(),
+          vehicleColor,
           vehicleType,
           ownershipType,
           onboardingStep: 4,
@@ -179,6 +184,10 @@ export default function VehicleDetailsScreen({ navigation, setOnboardingStatus }
             style={styles.reg}
           />
         </View>
+      </StepSection>
+
+      <StepSection title="Colour" hint="Passengers look for it when you arrive.">
+        <CarColourPicker value={vehicleColor} onChange={setVehicleColor} />
       </StepSection>
 
       <StepSection
