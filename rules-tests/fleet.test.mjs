@@ -39,7 +39,8 @@ beforeEach(async () => {
     await setDoc(doc(db, 'drivers/d1'), driver('f1', { onboardingComplete: true }));
     await setDoc(doc(db, 'drivers/d2'), driver('f1'));
     await setDoc(doc(db, 'drivers/dx'), driver('f2'));
-    await setDoc(doc(db, 'drivers/dind'), driver(null));
+    // Handed in, like every approved driver: without the flag the rules see a sign-up still in progress.
+    await setDoc(doc(db, 'drivers/dind'), driver(null, { onboardingComplete: true }));
     await setDoc(doc(db, 'rides/broad'), phoneJob());
     await setDoc(doc(db, 'rides/target'), phoneJob({ dispatch: { driverId: 'd2' } }));
     await setDoc(doc(db, 'rides/sched'), phoneJob({ status: 'scheduled' }));
