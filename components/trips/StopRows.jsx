@@ -6,6 +6,7 @@ import { Text } from '../ui/Text';
 import { shortAddress } from '../../utils/format';
 import { COLORS, TYPE, SPACE } from '../ui/kit';
 import { stopsOf } from '../../utils/stops';
+import { turnPoint } from '../../utils/returnTrip';
 
 export function StopPin({ number }) {
   return (
@@ -19,10 +20,11 @@ export function StopPin({ number }) {
 export default function StopRows({ ride, style }) {
   const stops = stopsOf(ride);
   if (!stops.length) return null;
+  const back = Boolean(turnPoint(ride));
   const reached = Math.max(0, Number(ride?.stopsCompleted) || 0);
   return (
     <View style={[styles.wrap, style]}>
-      <Text style={TYPE.label}>{stops.length === 1 ? 'Stop on the way' : 'Stops on the way'}</Text>
+      <Text style={TYPE.label}>{back ? 'Return trip' : stops.length === 1 ? 'Stop on the way' : 'Stops on the way'}</Text>
       {stops.map((s, i) => (
         <View key={`stop-${i}`} style={styles.row}>
           <View style={[styles.dot, i < reached && styles.dotDone]}>
@@ -30,6 +32,7 @@ export default function StopRows({ ride, style }) {
           </View>
           <Text style={[styles.text, i < reached && { color: COLORS.muted }]} numberOfLines={2}>
             {shortAddress(s.address) || 'Stop'}
+            {back && i === stops.length - 1 ? ': your driver waits, then brings you back' : ''}
           </Text>
         </View>
       ))}

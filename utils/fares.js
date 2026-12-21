@@ -108,6 +108,38 @@ export function priceTrip(fares, rideType, distanceKm, durationMinutes, surge = 
   };
 }
 
+/**
+ * A return trip: out to the turning point, wait, and back to the pickup. The
+ * way out is an ordinary trip (the turn is one of its stops); the way back is
+ * a trip of its own at `percent` of the normal price, with no stop charge and
+ * no minimum. Same as functions/returnTrip.js withReturn.
+ * @param {Object} fares appConfig.fares
+ * @param {string} rideType job category id
+ * @param {Object} out { distanceKm, minutes } pickup to the turn
+ * @param {Object} back { distanceKm, minutes } the turn to the pickup
+ * @param {number} surge busy-time multiplier
+ * @param {number} stopCount stops, the turn included
+ * @param {number} percent appConfig.returnTrips.pricePercent
+ * @return {Object} priceTrip's fields for the way out, with the way back added
+ *   to beforeVat and distanceInMiles, plus returnFare, returnMiles,
+ *   returnPercent and returnShare (its part of the price).
+ */
+export function priceReturnTrip(fares, rideType, out, back, surge, stopCount, percent) {
+  const there = priceTrip(fares, rideType, out.distanceKm, out.minutes, surge, stopCount);
+  const home = priceTrip(fares, rideType, back.distanceKm, back.minutes, surge, 0);
+  const returnFare = ((home.baseFare + home.distanceFare + home.timeFare) * surge * percent) / 100;
+  const beforeVat = there.beforeVat + returnFare;
+  return {
+    ...there,
+    returnFare,
+    returnMiles: home.distanceInMiles,
+    returnPercent: percent,
+    returnShare: beforeVat > 0 ? Math.round((returnFare / beforeVat) * 10000) / 10000 : 0,
+    distanceInMiles: Math.round((there.distanceInMiles + home.distanceInMiles) * 10) / 10,
+    beforeVat,
+  };
+}
+
 // TakeARoute's platform fee taken from the driver for this job
 // (functions/platformFee.js writes ride.platformFee once the job is done).
 // 0 when there is none, or when it went to the driver's fleet instead.

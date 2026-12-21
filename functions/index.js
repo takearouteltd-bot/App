@@ -6,6 +6,8 @@ const {feeBlocked} = require("./platformFee");
 const {membershipOn} = require("./membershipSwitch");
 const {arrivalUnconfirmed} = require("./arrivalCheck");
 const {endedEarlyFare} = require("./earlyEnd");
+const {returnSettings, returnRefusal, returnWaiting} =
+  require("./returnTrip");
 const {passengerName, receiptName} = require("./driverName");
 const admin = require("firebase-admin");
 // FieldValue imported directly too: admin.firestore.FieldValue is not
@@ -347,13 +349,25 @@ function bookedPickupMs(ride) {
 }
 
 /**
+ * All the waiting charged on a ride: at the pickup, and at the far end of
+ * a return trip (returnTrip.js).
+ * @param {Object} ride Ride document.
+ * @param {Object} fallback Waiting settings used if the ride has none.
+ * @return {number} Charge in major units.
+ */
+function computeWaitingCharge(ride, fallback) {
+  return Math.round((pickupWaitingCharge(ride, fallback) +
+    returnWaiting(ride)) * 100) / 100;
+}
+
+/**
  * Waiting charge between the driver arriving and the ride starting.
  * Same maths as waitingCharge() in the app's utils/appConfig.js.
  * @param {Object} ride Ride document with arrivedAt and startedAt.
  * @param {Object} fallback Waiting settings used if the ride has none.
  * @return {number} Charge in major units, e.g. 1.25.
  */
-function computeWaitingCharge(ride, fallback) {
+function pickupWaitingCharge(ride, fallback) {
   if (!ride || !ride.arrivedAt || !ride.startedAt) return 0;
   // The server could not confirm the driver was at the pickup
   // (arrivalCheck.js): no waiting is charged.
@@ -4482,6 +4496,13 @@ async function checkAppFare(rideId, ride) {
     return refuse("bad_payment", "That way of paying is not available. " +
       again);
   }
+  const isReturn = ride.returnTrip === true;
+  const noReturn = isReturn ? returnRefusal(ride, raw, distanceKm) : null;
+  if (noReturn) {
+    return refuse("return_" + noReturn, noReturn === "off" ?
+      "Return trips are not available right now. Please book one way." :
+      "We could not read this return trip. " + again);
+  }
   const biddingOn = Number(raw.bidding && raw.bidding.enabled) === 1;
   if (ride.bidding === true && !biddingOn) {
     return refuse("bidding_off", "Offering your own price is not " +
@@ -4505,7 +4526,7 @@ async function checkAppFare(rideId, ride) {
   // altered app pick whichever of the four was cheapest (audit 13 Dec 2026,
   // M8). Until then, older apps keep booking.
   const oldApps = numSetting(raw.pricing, "oldAppPrices", 1) !== 0;
-  const fare = !oldApps ? priced.fare : chargesStops ?
+  const fare = !oldApps || isReturn ? priced.fare : chargesStops ?
     (mileApp ? priced.fare : priced.fareLegacy) :
     (mileApp ? priced.fareNoStopCharge : priced.fareLegacyNoStopCharge);
   // A discount only counts with a promo code (checked below). Without
@@ -4568,6 +4589,10 @@ async function checkAppFare(rideId, ride) {
     "fare.vatPercent": check.vatPercent,
     "currency": cfg.currency,
     "waitingPolicy": cfg.waiting,
+    // A return trip: what waiting at the far end costs, and how much of the
+    // price is the way back if it ends early (returnTrip.js).
+    ...(isReturn ? {"returnWaitingPolicy": returnSettings(raw),
+      "fare.returnShare": fare.returnShare} : {}),
     "cancellationPolicy": cancellationTerms(cfg.cancellation, price),
   });
   return code ? {live} : {live: null};
@@ -5599,8 +5624,10 @@ function addFareLines(fare, add, currency) {
   const time = r2(Number(fare.timeFare) * scale);
   // Stops are charged after the busy-time multiplier (fareFor).
   const stops = r2(Number(fare.stopCharge) || 0);
+  // The way back of a return trip (returnTrip.js).
+  const back = r2(Number(fare.returnFare) || 0);
   const adds = fare.endedEarlyPercent === undefined &&
-    Math.abs(base + distance + time + stops - net) <= 0.03;
+    Math.abs(base + distance + time + stops + back - net) <= 0.03;
   if (adds) {
     // First-mile pricing: one Distance line, so the receipt does not show
     // the first-mile price or the rate per mile (M&S, 20 Nov 2026).
@@ -5613,8 +5640,10 @@ function addFareLines(fare, add, currency) {
     if (stops > 0) {
       add(`Stops (${Number(fare.stops) || 0})`, emailMoney(stops, currency));
     }
+    if (back > 0) add("Return journey", emailMoney(back, currency));
     // Any rounding goes on the last line.
-    add("Time", emailMoney(r2(net - base - distance - stops), currency));
+    add("Time", emailMoney(r2(net - base - distance - stops - back),
+        currency));
   } else if (net > 0) {
     add(fare.endedEarlyPercent !== undefined ?
       "Fare for the part travelled" : "Trip fare",
@@ -6467,7 +6496,7 @@ Object.assign(exports, customerContacts.functions);
 Object.assign(exports, require("./driverCard")({functions, db}).functions);
 // The server checks a driver tapping Arrived was really at the pickup.
 Object.assign(exports, require("./arrivalCheck")({
-  functions, db, loadAppConfig, distanceKm,
+  functions, db, loadAppConfig, distanceKm, sendPush,
 }).functions);
 Object.assign(exports, require("./driverPenalty")({
   functions, db, sendPush, loadAppConfig, distanceKm,

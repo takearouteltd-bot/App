@@ -13,6 +13,7 @@ import StarRating from '../../components/StarRating';
 import TipCard from '../../components/TipCard';
 import PayByCardInstead from '../../components/PayByCardInstead';
 import { paidByCardInstead } from '../../utils/cardSwitch';
+import { endAddress } from '../../utils/returnTrip';
 import StopRows from '../../components/trips/StopRows';
 import TripChangeNotes from '../../components/trips/TripChangeNotes';
 import ExtendedTripCard from '../../components/trips/ExtendedTripCard';
@@ -166,7 +167,7 @@ export default function RiderRideCompletedScreen() {
 
       {/* Journey */}
       <Card style={{ marginTop: SPACE[4] }}>
-        <RouteLine pickup={ride.pickupLocation?.address || 'Pickup'} dropoff={ride.dropoffLocation?.address || 'Drop-off'} />
+        <RouteLine pickup={ride.pickupLocation?.address || 'Pickup'} dropoff={endAddress(ride) || 'Drop-off'} />
         <StopRows ride={ride} />
         {distance || duration ? (
           <Text style={[TYPE.small, { marginTop: SPACE[3] }]}>{[distance, duration].filter(Boolean).join(', ')}</Text>

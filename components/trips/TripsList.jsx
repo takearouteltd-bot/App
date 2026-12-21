@@ -13,6 +13,7 @@ import {
   Button, FadeIn,
 } from '../ui/kit';
 import { distanceText } from '../../utils/routes';
+import { endAddress } from '../../utils/returnTrip';
 import { ukWhen } from '../../utils/bookLater';
 
 const FILTERS = [
@@ -88,7 +89,7 @@ function TripRow({ trip, role, onPress }) {
       <RouteLine
         compact
         pickup={trip.pickupLocation?.address || 'Pickup'}
-        dropoff={trip.dropoffLocation?.address || 'Drop-off'}
+        dropoff={endAddress(trip) || 'Drop-off'}
       />
 
       <View style={styles.bottom}>

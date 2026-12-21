@@ -32,6 +32,7 @@ import PaymentTypeBanner from '../../../components/PaymentTypeBanner';
 import PhoneCustomerCard from '../../../components/PhoneCustomerCard';
 import { riderOnTrip } from '../../../utils/bookingFor';
 import { confirmMaskedCall } from '../../../utils/calling';
+import { endAddress } from '../../../utils/returnTrip';
 import { useWaitingClock } from '../../../utils/useWaitingClock';
 import {
   COLORS, TYPE, SPACE, RADIUS, SHADOW,
@@ -634,7 +635,7 @@ export default function DriverRideInProgressScreen() {
               <RouteLine
                 compact
                 pickup={pickupLocation?.address}
-                dropoff={dropoffLocation?.address}
+                dropoff={endAddress(ride)}
               />
               {/* Booked for later (functions/bookLater.js): the time the
                   passenger expects the car. */}

@@ -56,6 +56,7 @@ import {
 import RouteDirections from '../../../components/RouteDirections';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { distanceText } from '../../../utils/routes';
+import { endAddress } from '../../../utils/returnTrip';
 import { DRIVER_MAP_STYLE } from '../../../utils/driverMapStyle';
 
 // Remembered between launches, so a driver who hides their earnings from
@@ -1777,7 +1778,7 @@ export default function DriverHomeScreen() {
                 <Chip label={classLabel(currentRide.rideType)} active />
                 {currentRide.stops?.length ? (
                   <Chip
-                    label={`${currentRide.stops.length} stop${currentRide.stops.length === 1 ? '' : 's'}`}
+                    label={currentRide.returnTrip === true ? 'Return trip' : `${currentRide.stops.length} stop${currentRide.stops.length === 1 ? '' : 's'}`}
                     icon="flag-outline"
                   />
                 ) : null}
@@ -1800,7 +1801,7 @@ export default function DriverHomeScreen() {
               <RouteLine
                 compact
                 pickup={currentRide.pickupLocation?.address}
-                dropoff={currentRide.dropoffLocation?.address}
+                dropoff={endAddress(currentRide)}
               />
             </View>
 

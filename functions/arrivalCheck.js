@@ -25,6 +25,8 @@
    away from the pin.
    ====================================== */
 
+const {returnSettings, turnPoint, TURN_LIMIT_M} = require("./returnTrip");
+
 const DEFAULT_LIMIT_M = 300;
 // A position older than this proves nothing about where the driver is now.
 const FRESH_MS = 3 * 60 * 1000;
@@ -70,8 +72,46 @@ function arrivalUnconfirmed(ride) {
       ride.arrivalCheck.driverId === ride.driverId));
 }
 
-module.exports = ({functions, db, loadAppConfig, distanceKm}) => {
+module.exports = ({functions, db, loadAppConfig, distanceKm, sendPush}) => {
   const {FieldValue} = require("firebase-admin/firestore");
+
+  /**
+   * The driver says they have reached the far end of a return trip
+   * (returnTrip.js): the same check, and the passenger is told that waiting
+   * has started, as they are walking away from the car.
+   * @param {Object} snap Ride snapshot.
+   * @return {Promise<null>}
+   */
+  async function checkTurn(snap) {
+    const ride = snap.data();
+    const turn = turnPoint(ride);
+    if (!turn || !ride.driverId || ride.returnWaitCheck) return null;
+    const driver = await db.collection("drivers").doc(ride.driverId).get();
+    const check = judgeArrival({pickupLocation: turn}, driver.data() || {},
+        TURN_LIMIT_M, distanceKm, Date.now());
+    await snap.ref.update({
+      returnWaitCheck: {...check, driverId: ride.driverId,
+        checkedAt: FieldValue.serverTimestamp()},
+    });
+    if (!check.ok) {
+      console.warn("Return trip: turn not confirmed", snap.id, ride.driverId,
+          JSON.stringify(check));
+      return null;
+    }
+    const p = returnSettings({returnTrips: ride.returnWaitingPolicy});
+    if (sendPush && ride.riderId) {
+      await sendPush([ride.riderId], {
+        channelId: "trip-updates",
+        data: {type: "trip", rideId: snap.id},
+        title: "Your driver is waiting for you",
+        body: p.ratePerMinute > 0 && p.maxCharge > 0 ?
+          `The first ${p.freeMinutes} minutes are free, then waiting is ` +
+          "added to your fare. Come back to the car when you're ready." :
+          "Come back to the car when you're ready to go home.",
+      }).catch(() => null);
+    }
+    return null;
+  }
 
   const checkDriverArrival = functions.firestore.document("rides/{rideId}")
       .onUpdate(async (change) => {
@@ -84,6 +124,9 @@ module.exports = ({functions, db, loadAppConfig, distanceKm}) => {
           await change.after.ref.update({arrivalCheck: FieldValue.delete()})
               .catch(() => null);
           return null;
+        }
+        if (!before.returnArrivedAt && after.returnArrivedAt) {
+          return checkTurn(change.after);
         }
         if (before.status === "arrived" || after.status !== "arrived" ||
             !after.driverId || (after.arrivalCheck &&

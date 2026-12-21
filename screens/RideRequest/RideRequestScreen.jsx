@@ -18,6 +18,7 @@ import { db } from '../../config/firebase';
 import { getAuth } from 'firebase/auth';
 import { useAppConfig, money } from '../../utils/appConfig';
 import { stopsOf } from '../../utils/stops';
+import { endAddress } from '../../utils/returnTrip';
 import StopRows, { StopPin } from '../../components/trips/StopRows';
 import BookedForLine from '../../components/BookedForLine';
 import { acceptCounterOffer, offerIsLive, raiseOffer } from '../../utils/bidding';
@@ -590,7 +591,7 @@ export default function RideRequestScreen() {
               <RouteLine
                 compact
                 pickup={pickupLocation.address}
-                dropoff={dropoffLocation.address}
+                dropoff={endAddress(rideData)}
               />
               <StopRows ride={rideData} />
               <BookedForLine ride={rideData} live style={{ marginTop: SPACE[3] }} />

@@ -1,5 +1,7 @@
 "use strict";
 
+const {farePart, onWayOut} = require("./returnTrip");
+
 /* The fare for a trip that ended before its drop-off (passenger ended it,
    or the driver completed it away from the drop-off). Pure, so it is
    tested on its own (rules-tests/early-end.test.mjs). */
@@ -47,7 +49,8 @@ function toMillis(ts) {
  * it. Without a position for the car, the share of the planned trip time
  * that has passed is used instead. Never below the minimum fare and never
  * above the agreed fare. Waiting time is added later by
- * chargeOnRideCompletion, as for any completed trip.
+ * chargeOnRideCompletion, as for any completed trip. A return trip's way out
+ * and way back are priced differently (returnTrip.js farePart).
  * @param {Object} ride Ride document.
  * @param {Object} endPoint {latitude, longitude} where the trip ended.
  * @param {number} minimumFare Minimum fare from config/app.
@@ -80,7 +83,8 @@ function endedEarlyFare(ride, endPoint, minimumFare, now = Date.now(),
     // From the car to the next stop not made yet, then every leg after it.
     left = distanceKm(end, way[done + 1]) +
       legs.slice(done + 1).reduce((a, b) => a + b, 0);
-  } else if (Number.isFinite(Number(leftKm)) && leftKm !== null) {
+  } else if (Number.isFinite(Number(leftKm)) && leftKm !== null &&
+      !onWayOut(ride)) {
     left = Number(leftKm);
   }
   const started = toMillis(ride.startedAt);
@@ -93,7 +97,9 @@ function endedEarlyFare(ride, endPoint, minimumFare, now = Date.now(),
   }
   share = Math.min(1, Math.max(0, share));
   const floor = Math.min(minimumFare, fullTotal);
-  const total = Math.min(fullTotal, Math.max(floor, fullTotal * share));
+  const outPart = whole > 0 ? 1 - legs[legs.length - 1] / whole : 0;
+  const total = Math.min(fullTotal, Math.max(floor,
+      fullTotal * farePart(ride, share, outPart)));
   return {
     total: Math.round(total * 100) / 100,
     fullTotal,

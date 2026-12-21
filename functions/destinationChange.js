@@ -101,6 +101,8 @@ const SAME_PLACE_KM = 0.05;
 // Within this the passenger pays what they were shown.
 const QUOTE_SLACK = 0.5;
 
+const {onWayOut} = require("./returnTrip");
+
 module.exports = (deps) => {
   const {functions, db, stripe, STRIPE_SECRETS, sendPush, loadAppConfig,
     toMillis, distanceKm, rideCurrency, emailMoney, shared,
@@ -233,7 +235,8 @@ module.exports = (deps) => {
         .forEach((k) => {
           if (normal[k] !== undefined) fare[k] = normal[k];
         });
-    delete fare.minimumApplied;
+    ["minimumApplied", "returnFare", "returnMiles", "returnPercent"]
+        .forEach((k) => delete fare[k]);
     const subtotal = r2(total / (1 + vatPercent / 100));
     fare.subtotal = subtotal;
     fare.vat = r2(total - subtotal);
@@ -323,6 +326,11 @@ module.exports = (deps) => {
       const from = Number(ride.fare.agreedFrom !== undefined ?
         ride.fare.agreedFrom : current) || 0;
       total = from + Math.max(0, whole.total - was);
+    } else if (ride.returnTrip === true) {
+      // A return trip's way back is cheaper (returnTrip.js): only the extra
+      // miles are added, not the whole way at the normal price.
+      total = current + Math.max(0, whole.total - priced(raw, basisOf(ride),
+          ride).total);
     }
     total = Math.max(r2(total), current);
     const before = basisOf(ride);
@@ -356,7 +364,7 @@ module.exports = (deps) => {
     const current = r2(ride.fare && ride.fare.total);
     const whole = priced(raw, longer, ride);
     let total;
-    if (!isAgreed(ride.fare) && !ride.fareBasis) {
+    if (!isAgreed(ride.fare) && !ride.fareBasis && ride.returnTrip !== true) {
       // As booked: the whole journey is one trip at the class rates.
       total = whole.total;
     } else {
@@ -956,6 +964,8 @@ module.exports = (deps) => {
     const ride = snap && snap.exists ? snap.data() : null;
     const near = (r) => Boolean(r) && r.status === "ongoing" &&
       r.driverId === driverId && !r.reachedDropoffAt &&
+      // A return trip starts at its drop-off: not until it has turned.
+      !onWayOut(r) &&
       distanceKm(loc, r.dropoffLocation) <= REACHED_KM;
     if (!near(ride)) return;
     await db.runTransaction(async (tx) => {

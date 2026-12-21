@@ -16,6 +16,7 @@ import {
   formatWhen,
 } from '../../../components/ui/kit';
 import { distanceText } from '../../../utils/routes';
+import { endAddress } from '../../../utils/returnTrip';
 import { DRIVER_MAP_STYLE } from '../../../utils/driverMapStyle';
 
 export default function DriverTripDetailsScreen() {
@@ -89,6 +90,7 @@ export default function DriverTripDetailsScreen() {
       : [['Base fare', trip.fare?.baseFare], ['Distance fare', trip.fare?.distanceFare]]),
     trip.fare?.pricing === 'first_mile' && !(trip.fare?.timeFare > 0) ? null : ['Time fare', trip.fare?.timeFare],
     trip.fare?.stopCharge > 0 ? [`Stops (${Number(trip.fare.stops) || 0})`, trip.fare.stopCharge] : null,
+    trip.fare?.returnFare > 0 ? ['Way back', trip.fare.returnFare] : null,
     trip.fare?.vat > 0 ? ['VAT', trip.fare?.vat] : null,
     trip.fare?.fullTotal > trip.fare?.total ? ['Full journey', trip.fare.fullTotal] : null,
     trip.fare?.fullTotal > trip.fare?.total ? ['Ended early, fare so far', trip.fare.total] : null,
@@ -166,7 +168,7 @@ export default function DriverTripDetailsScreen() {
         </View>
         <RouteLine
           pickup={pickup.address || 'Unknown pickup'}
-          dropoff={dropoff.address || 'Unknown destination'}
+          dropoff={endAddress(trip) || 'Unknown destination'}
         />
         <StatRow
           style={styles.stats}

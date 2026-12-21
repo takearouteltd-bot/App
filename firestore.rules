@@ -833,10 +833,25 @@ service cloud.firestore {
        are behind the car is part of the price of a destination change
        (functions/destinationChange.js). */
     function driverReachesStop(changed) {
-      return changed.hasOnly(["stopsCompleted"]) &&
+      return changed.hasOnly(["stopsCompleted", "returnArrivedAt"]) &&
         resource.data.status == "ongoing" &&
         request.resource.data.stopsCompleted == resource.data.get("stopsCompleted", 0) + 1 &&
-        request.resource.data.stopsCompleted <= resource.data.get("stops", []).size();
+        request.resource.data.stopsCompleted <= resource.data.get("stops", []).size() &&
+        /* The far end of a return trip: waiting is charged from here
+           (functions/returnTrip.js). */
+        (!("returnArrivedAt" in changed) || (
+          resource.data.get("returnTrip", false) == true &&
+          request.resource.data.stopsCompleted == resource.data.stops.size() &&
+          stampedNow("returnArrivedAt")));
+    }
+
+    /* The passenger is back in the car: the waiting stops, once. */
+    function driverStartsReturn(changed) {
+      return changed.hasOnly(["returnLeftAt"]) &&
+        resource.data.status == "ongoing" &&
+        resource.data.get("returnArrivedAt", null) is timestamp &&
+        !("returnLeftAt" in resource.data) &&
+        stampedNow("returnLeftAt");
     }
 
     /* Booked as cash, but the passenger's card is now held or charged
@@ -939,7 +954,8 @@ service cloud.firestore {
     function driverRideUpdate(changed) {
       return request.auth.uid == resource.data.driverId && (
         driverArrives(changed) || driverStarts(changed) || driverReachesStop(changed) || driverCompletes(changed) ||
-        driverGivesBack(changed) || driverCancels(changed) || driverRatesRider(changed)
+        driverGivesBack(changed) || driverCancels(changed) || driverRatesRider(changed) ||
+        driverStartsReturn(changed)
       );
     }
 
@@ -1057,7 +1073,8 @@ service cloud.firestore {
           "holdRaise", "reachedDropoffAt", "reachedDropoffPoint", "extendedTrip"]) &&
         /* Whether the driver was really at the pickup is the server's
            (functions/arrivalCheck.js). */
-        !("arrivalCheck" in request.resource.data) &&
+        !request.resource.data.keys().hasAny(["arrivalCheck", "returnArrivedAt",
+          "returnLeftAt", "returnWaitCheck", "returnWaitingPolicy"]) &&
         /* Paying by card instead of cash is the server's to record
            (functions/cardSwitch.js), as is cash already taken. */
         !request.resource.data.keys().hasAny(["paymentSwitch", "cardLinkTexts", "cashCollected"]) &&

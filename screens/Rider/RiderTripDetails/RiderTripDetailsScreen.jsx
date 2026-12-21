@@ -10,6 +10,7 @@ import { auth, db } from '../../../config/firebase';
 import { money } from '../../../utils/appConfig';
 import { loadDriverCard } from '../../../utils/rideDriver';
 import { stopsOf } from '../../../utils/stops';
+import { endAddress, turnPoint } from '../../../utils/returnTrip';
 import EmailReceiptButton from '../../../components/EmailReceiptButton';
 import StarRating from '../../../components/StarRating';
 import TipCard from '../../../components/TipCard';
@@ -107,7 +108,9 @@ export default function RiderTripDetailsScreen() {
   // Opens the fare screen with the same pickup and drop-off.
   const bookAgain = () => {
     const p = trip.pickupLocation;
-    const d = trip.dropoffLocation;
+    // A return trip is booked to its turning point (utils/returnTrip.js).
+    const turn = turnPoint(trip);
+    const d = turn || trip.dropoffLocation;
     if (!p?.latitude || !d?.latitude) {
       Alert.alert('Cannot book this again', 'This trip has no saved locations. Book a new trip from Home instead.');
       return;
@@ -117,7 +120,8 @@ export default function RiderTripDetailsScreen() {
       params: {
         origin: { latitude: p.latitude, longitude: p.longitude, address: p.address },
         destination: { latitude: d.latitude, longitude: d.longitude, address: d.address, description: d.address },
-        stops: stopsOf(trip),
+        stops: turn ? stopsOf(trip).slice(0, -1) : stopsOf(trip),
+        returnTrip: Boolean(turn),
       },
     });
   };
@@ -201,9 +205,11 @@ export default function RiderTripDetailsScreen() {
   const beforePromo = (Number(fare.subtotal) || 0) * full + promo;
   // Stops are added after the multipliers (utils/fares.js priceTrip).
   const stopCharge = Number(fare.stopCharge) || 0;
+  // The way back of a return trip, after the multipliers too.
+  const returnFare = Number(fare.returnFare) || 0;
   const partsTotal =
     ((Number(fare.baseFare) || 0) + (Number(fare.distanceFare) || 0) + (Number(fare.timeFare) || 0)) *
-    rideMultiplier * surge + stopCharge;
+    rideMultiplier * surge + stopCharge + returnFare;
   // The parts are rounded to pennies, so allow for that before calling it.
   const minimumApplied = beforePromo - partsTotal > Math.max(0.02, 0.015 * rideMultiplier * surge);
   const carType = classLabel(trip.rideType);
@@ -227,6 +233,7 @@ export default function RiderTripDetailsScreen() {
               rideMultiplier !== 1 ? [`${carType} pricing`, `× ${rideMultiplier}`] : null,
               surge > 1 ? ['Busy-time pricing', `× ${surge}`] : null,
               stopCharge > 0 ? [`Stops (${Number(fare.stops) || 0})`, rowMoney(stopCharge)] : null,
+              returnFare > 0 ? ['Way back', rowMoney(returnFare)] : null,
               minimumApplied ? ['Minimum fare', rowMoney(beforePromo)] : null,
               promo > 0 ? [`Promo${fare.promoCode ? ` ${fare.promoCode}` : ''}`, `-${rowMoney(promo)}`] : null,
             ]),
@@ -305,7 +312,7 @@ export default function RiderTripDetailsScreen() {
       <Card style={{ marginTop: SPACE[4] }}>
         <RouteLine
           pickup={pickup.address || 'Unknown pickup'}
-          dropoff={dropoff.address || 'Unknown destination'}
+          dropoff={endAddress(trip) || 'Unknown destination'}
         />
         <StopRows ride={trip} />
         <BookedForLine ride={trip} style={{ marginTop: SPACE[3] }} />

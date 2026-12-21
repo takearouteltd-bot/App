@@ -169,6 +169,16 @@ export const DEFAULT_APP_CONFIG = {
     leadMinutes: 20,
     maxOpen: 3,
   },
+  // Return trips (utils/returnTrip.js, functions/returnTrip.js): on or off,
+  // the way back as a percentage of the normal price, and what waiting at the
+  // far end costs.
+  returnTrips: {
+    enabled: 0,
+    pricePercent: 50,
+    freeMinutes: 5,
+    ratePerMinute: 0.25,
+    maxCharge: 10,
+  },
   // Invite a friend (functions/referrals.js, utils/referrals.js). Off until
   // the owners choose the amounts on the dashboard. Ride credit for the new
   // passenger and their friend after the new passenger's first card trip of
@@ -258,6 +268,7 @@ export function normaliseAppConfig(raw) {
     extendedTrips: mergeSection(DEFAULT_APP_CONFIG.extendedTrips, data.extendedTrips),
     cardSwitch: mergeSection(DEFAULT_APP_CONFIG.cardSwitch, data.cardSwitch),
     bookLater: mergeSection(DEFAULT_APP_CONFIG.bookLater, data.bookLater),
+    returnTrips: mergeSection(DEFAULT_APP_CONFIG.returnTrips, data.returnTrips),
     referrals: mergeSection(DEFAULT_APP_CONFIG.referrals, data.referrals),
     launch: {
       comingSoon: Number(data.launch?.comingSoon) === 1 ? 1 : 0,

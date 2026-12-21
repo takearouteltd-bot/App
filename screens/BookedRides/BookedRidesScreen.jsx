@@ -16,6 +16,7 @@ import {
 import { haptics } from '../../utils/haptics';
 import { classLabel } from '../../constants/vehicleClasses';
 import { money } from '../../utils/appConfig';
+import { endAddress } from '../../utils/returnTrip';
 import { searchStartsMs, ukClock, ukWhen } from '../../utils/bookLater';
 
 function millis(ts) {
@@ -129,10 +130,10 @@ export default function BookedRidesScreen() {
               <View style={styles.chips}>
                 <Chip label={classLabel(ride.rideType)} active />
                 <Chip label={ride.paymentMethod === 'cash' ? 'Cash' : 'Card'} icon="wallet-outline" />
-                {ride.stops?.length ? <Chip label={`${ride.stops.length} stop${ride.stops.length === 1 ? '' : 's'}`} icon="flag-outline" /> : null}
+                {ride.stops?.length ? <Chip label={ride.returnTrip === true ? 'Return trip' : `${ride.stops.length} stop${ride.stops.length === 1 ? '' : 's'}`} icon="flag-outline" /> : null}
                 {ride.passengerFor?.name ? <Chip label={`For ${ride.passengerFor.name}`} icon="person-outline" /> : null}
               </View>
-              <RouteLine compact pickup={ride.pickupLocation?.address} dropoff={ride.dropoffLocation?.address} />
+              <RouteLine compact pickup={ride.pickupLocation?.address} dropoff={endAddress(ride)} />
               <Text style={[TYPE.caption, { marginTop: SPACE[2], color: COLORS.muted }]}>
                 {ride.bookedAhead
                   ? `We start finding your driver at ${ukClock(starts || millis(ride.pickupAt))}. ${ride.paymentMethod === 'cash' ? '' : 'Your card is checked then. '}Free to cancel until a driver accepts.`

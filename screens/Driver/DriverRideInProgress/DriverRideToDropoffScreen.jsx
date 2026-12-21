@@ -23,6 +23,7 @@ import { useDriverPosition, retryJobSharing } from '../../../utils/driverLocatio
 import { currencySymbol, getAppConfig, money, waitingCharge } from '../../../utils/appConfig';
 import { fareSoFar } from '../../../utils/fareSoFar';
 import { openNavigation, remainingStops, stopsOf } from '../../../utils/stops';
+import { onWayOut, returnWaitingDue, turnPoint, useReturnWaiting, waitingAtTurn } from '../../../utils/returnTrip';
 import { clearArrival, watchArrival } from '../../../utils/arrivalAlert';
 import { fetchRoute as fetchDrivingRoute, durationText, distanceText } from '../../../utils/routes';
 import SafetyButton from '../../../components/SafetyButton';
@@ -198,6 +199,13 @@ export default function DriverRideToDropoffScreen() {
     lastRouteAt.current = 0;
   }, [dropLat, dropLng]);
 
+  // A return trip (utils/returnTrip.js): on the way to the far end, or waiting
+  // there for the passenger to come back.
+  const goingOut = onWayOut(ride);
+  const waitingThere = waitingAtTurn(ride);
+  const returnClock = useReturnWaiting(ride);
+  const turnName = shortAddress(turnPoint(ride)?.address) || 'the stop';
+
   // Redrawn from where the driver is now, but not on every GPS tick.
   useEffect(() => {
     if (!isCoord(driverLocation) || !isCoord(ride?.dropoffLocation)) return;
@@ -224,8 +232,9 @@ export default function DriverRideToDropoffScreen() {
   useEffect(() => {
     const away = metresBetween(driverLocation, ride?.dropoffLocation);
     if (away === null) return;
-    setArrived(away < ARRIVAL_DISTANCE_M);
-  }, [driverLocation, ride?.dropoffLocation]);
+    // A return trip starts at its drop-off: not there until it has turned.
+    setArrived(!goingOut && !waitingThere && away < ARRIVAL_DISTANCE_M);
+  }, [driverLocation, ride?.dropoffLocation, goingOut, waitingThere]);
 
   /* ================= COMPLETE =================
      Ending early is allowed (the passenger may ask to get out) but needs a
@@ -238,14 +247,17 @@ export default function DriverRideToDropoffScreen() {
     const base =
       leftKm === null
         ? Number(ride?.fare?.total || 0)
-        : fareSoFar(ride, leftKm, getAppConfig().fares.minimumFare);
+        : fareSoFar(ride, leftKm, getAppConfig().fares.minimumFare, driverLocation);
     // Booked for later and there early: waiting counts from the booked time
     // (functions/index.js computeWaitingCharge).
     const arrivedMs = ride?.arrivedAt?.toMillis?.() && Math.max(ride.arrivedAt.toMillis(), bookedPickupMs(ride));
     const startedMs = ride?.startedAt?.toMillis?.();
     const waiting =
       arrivedMs && startedMs ? waitingCharge(startedMs - arrivedMs, ride?.waitingPolicy) : 0;
-    return Math.round((base + waiting) * 100) / 100;
+    // Waiting at the far end of a return trip. Home again without "start the
+    // return" pressed: the server can't tell waiting from driving, so none.
+    const there = waitingThere && leftKm === null ? 0 : returnWaitingDue(ride);
+    return Math.round((base + waiting + there) * 100) / 100;
   };
 
   // Cash rides: the driver confirms they have been paid before the trip closes.
@@ -291,6 +303,37 @@ export default function DriverRideToDropoffScreen() {
     if (completing) return;
     const awayM = metresBetween(driverLocation, ride?.dropoffLocation);
     const awayKm = awayM === null ? null : awayM / 1000;
+
+    // A return trip not turned yet, or still waiting at the far end.
+    if (goingOut || waitingThere) {
+      const home = awayKm !== null && awayKm <= COMPLETE_RADIUS_KM;
+      const outHere = {
+        text: goingOut ? 'Passenger got out here' : "They're not coming back",
+        style: 'destructive',
+        onPress: () =>
+          finish({
+            completedAwayFromDropoff: true,
+            completeDistanceKm: awayKm === null ? null : Number(awayKm.toFixed(2)),
+          }),
+      };
+      Alert.alert(
+        'This is a return trip',
+        home
+          ? `If you have been to ${turnName} and brought the passenger back, complete the trip. If they got out before that, they pay the fare so far, about ${money(amountDue(awayKm), ride?.currency)}.`
+          : `The passenger still has the way back. End it here only if they are not coming back with you: they pay the fare so far, about ${money(amountDue(awayKm), ride?.currency)}.`,
+        [
+          { text: goingOut ? 'Keep driving' : 'Keep waiting', style: 'cancel' },
+          outHere,
+          ...(home
+            ? [{
+              text: 'Been there and back',
+              onPress: () => finish({ completedAwayFromDropoff: false, completeDistanceKm: Number(awayKm.toFixed(2)) }),
+            }]
+            : []),
+        ]
+      );
+      return;
+    }
 
     // Past the drop-off after being there: an extended trip. The server
     // works out the extra miles from where the car really went, and the
@@ -438,9 +481,11 @@ export default function DriverRideToDropoffScreen() {
   };
 
   const handleNavigate = () => {
-    const point = ride?.dropoffLocation;
+    const left = remainingStops(ride);
+    // A return trip: to the far end first, not straight through and home.
+    const point = goingOut ? left[left.length - 1] : ride?.dropoffLocation;
     if (!point?.latitude) return;
-    openNavigation(point, remainingStops(ride)).catch(() =>
+    openNavigation(point, goingOut ? left.slice(0, -1) : left).catch(() =>
       Alert.alert('Could not open maps', 'No maps app is available.')
     );
   };
@@ -448,15 +493,22 @@ export default function DriverRideToDropoffScreen() {
   // "You've arrived at the destination" over Google Maps (utils/
   // arrivalAlert.js), while the trip is under way and this screen is open.
   const tripStatus = ride?.status;
+  const turnLat = turnPoint(ride)?.latitude;
+  const turnLng = turnPoint(ride)?.longitude;
   useEffect(() => {
     if (!rideId) return;
-    if (tripStatus === 'ongoing' && Number.isFinite(dropLat) && Number.isFinite(dropLng)) {
+    if (tripStatus === 'ongoing' && goingOut) {
+      watchArrival(rideId, 'turn', { latitude: turnLat, longitude: turnLng });
+    } else if (tripStatus === 'ongoing' && Number.isFinite(dropLat) && Number.isFinite(dropLng)) {
       watchArrival(rideId, 'dropoff', { latitude: dropLat, longitude: dropLng });
     } else {
       clearArrival(rideId, 'dropoff');
     }
-  }, [rideId, tripStatus, dropLat, dropLng]);
-  useEffect(() => () => clearArrival(rideId, 'dropoff'), [rideId]);
+  }, [rideId, tripStatus, dropLat, dropLng, goingOut, turnLat, turnLng]);
+  useEffect(() => () => {
+    clearArrival(rideId, 'dropoff');
+    clearArrival(rideId, 'turn');
+  }, [rideId]);
 
   /* Stops: the driver ticks each one off as they reach it. */
   const [markingStop, setMarkingStop] = useState(false);
@@ -466,11 +518,30 @@ export default function DriverRideToDropoffScreen() {
     try {
       await updateDoc(doc(db, 'rides', rideId), {
         stopsCompleted: (Number(ride?.stopsCompleted) || 0) + 1,
+        // The far end of a return trip: waiting is charged from now.
+        ...(ride?.returnTrip === true && remainingStops(ride).length === 1
+          ? { returnArrivedAt: serverTimestamp() }
+          : {}),
       });
       haptics.success();
     } catch (error) {
       haptics.error();
       Alert.alert('Could not mark the stop', 'Check your connection and try again.');
+    } finally {
+      setMarkingStop(false);
+    }
+  };
+
+  // The passenger is back in the car: the waiting stops.
+  const startReturn = async () => {
+    if (markingStop) return;
+    setMarkingStop(true);
+    try {
+      await updateDoc(doc(db, 'rides', rideId), { returnLeftAt: serverTimestamp() });
+      haptics.success();
+    } catch (error) {
+      haptics.error();
+      Alert.alert('Could not start the return', 'Check your connection and try again.');
     } finally {
       setMarkingStop(false);
     }
@@ -488,6 +559,7 @@ export default function DriverRideToDropoffScreen() {
   const allStops = stopsOf(ride);
   const nextStop = remainingStops(ride)[0] || null;
   const stopNumber = (Number(ride.stopsCompleted) || 0) + 1;
+  const nextIsTurn = ride.returnTrip === true && stopNumber === allStops.length;
 
   return (
     <View style={styles.container}>
@@ -586,19 +658,27 @@ export default function DriverRideToDropoffScreen() {
         <View style={styles.headRow}>
           <View style={{ flex: 1 }}>
             <Text style={TYPE.heading} numberOfLines={1}>
-              {nextStop
+              {waitingThere
+                ? returnClock?.title || 'Waiting'
+                : nextStop && nextIsTurn
+                ? 'Driving out, then back'
+                : ride.returnTrip === true && !nextStop && !arrived
+                ? 'Driving back'
+                : nextStop
                 ? `Stop ${stopNumber} of ${allStops.length}`
                 : arrived
                 ? 'At the drop-off'
                 : 'Driving to drop-off'}
             </Text>
             <Text style={[TYPE.small, { marginTop: 2 }]} numberOfLines={2}>
-              {shortAddress(nextStop ? nextStop.address : destination?.address) || 'Unknown destination'}
+              {waitingThere
+                ? returnClock?.detail
+                : shortAddress(nextStop ? nextStop.address : destination?.address) || 'Unknown destination'}
             </Text>
             {nextStop ? (
               <Button
                 size="small"
-                title={markingStop ? 'Saving…' : `Arrived at stop ${stopNumber}`}
+                title={markingStop ? 'Saving…' : nextIsTurn ? 'Arrived, start waiting' : `Arrived at stop ${stopNumber}`}
                 icon="flag"
                 onPress={markStopReached}
                 disabled={markingStop}
@@ -623,12 +703,12 @@ export default function DriverRideToDropoffScreen() {
           </View>
         </View>
 
-        {eta ? (
+        {eta && !waitingThere ? (
           <FadeIn>
             <StatRow
               style={styles.stats}
               items={[
-                { value: eta, label: nextStop ? 'To next stop' : 'To drop-off' },
+                { value: eta, label: nextStop ? (nextIsTurn ? 'To get there' : 'To next stop') : 'To drop-off' },
                 dropoffDistance ? { value: dropoffDistance, label: 'Distance' } : null,
               ]}
             />
@@ -687,6 +767,17 @@ export default function DriverRideToDropoffScreen() {
         ) : null}
 
         {ride?.source === 'phone' ? <PhoneCustomerCard ride={ride} rideId={rideId} compact /> : null}
+
+        {waitingThere ? (
+          <Button
+            title="Passenger is back, start the return"
+            icon="return-down-back"
+            onPress={startReturn}
+            loading={markingStop}
+            disabled={markingStop || completing}
+            style={styles.startReturn}
+          />
+        ) : null}
 
         <Button
           title={arrived ? 'Complete the trip' : 'End trip here'}
@@ -779,6 +870,7 @@ const styles = StyleSheet.create({
   contact: { flexDirection: 'row', gap: SPACE[3] },
 
   secondary: { marginTop: SPACE[3] },
+  startReturn: { marginTop: SPACE[4], marginBottom: SPACE[3] },
 
   cancelTrip: { alignItems: 'center', paddingVertical: SPACE[4] },
   cancelTripText: { fontSize: 14, fontWeight: '700', color: COLORS.red },

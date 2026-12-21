@@ -18,6 +18,7 @@ import { useNextJob } from '../../../utils/followOn';
 import { acceptedChanges, extraMiles } from '../../../utils/destinationChange';
 import CardLinkPanel from '../../../components/CardLinkPanel';
 import { paidByCardInstead } from '../../../utils/cardSwitch';
+import { endAddress } from '../../../utils/returnTrip';
 import { extendedState, extraAmount } from '../../../utils/extendedTrip';
 
 export default function RideCompletedScreen() {
@@ -92,6 +93,7 @@ export default function RideCompletedScreen() {
     fare.timeFare !== undefined && !(fare.pricing === 'first_mile' && !(fare.timeFare > 0)) ? ['Time', show(fare.timeFare)] : null,
     fare.surgeMultiplier > 1 ? ['Busy-time pricing', `×${fare.surgeMultiplier}`] : null,
     fare.stopCharge > 0 ? [`Stops (${Number(fare.stops) || 0})`, show(fare.stopCharge)] : null,
+    fare.returnFare > 0 ? ['Way back', show(fare.returnFare)] : null,
     fare.discountAmount > 0 ? ['Promo discount', `-${show(fare.discountAmount)}`] : null,
     fare.vat > 0 ? [`VAT (${fare.vatPercent}%)`, show(fare.vat)] : null,
     fare.fullTotal > fare.total ? ['Full journey', show(fare.fullTotal)] : null,
@@ -209,7 +211,7 @@ export default function RideCompletedScreen() {
           <RouteLine
             compact
             pickup={ride.pickupLocation?.address || 'Pickup'}
-            dropoff={ride.dropoffLocation?.address || 'Drop-off'}
+            dropoff={endAddress(ride) || 'Drop-off'}
           />
           {distance || duration ? (
             <StatRow

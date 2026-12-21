@@ -98,6 +98,7 @@
 ====================================== */
 
 const {feeBlocked} = require("./platformFee");
+const {returnSettings, turnPoint, withReturn} = require("./returnTrip");
 const {staffLogin} = require("./staffLogins");
 const limits = require("./limits");
 const {adminAllowed} = require("./twoStep");
@@ -538,20 +539,36 @@ module.exports = (deps) => {
   async function priceAppRide(ride) {
     const stops = Array.isArray(ride.stops) ? ride.stops : [];
     const raw = await rawConfig();
-    let route;
     let source = "routes";
-    try {
-      route = await routeFor(ride.pickupLocation, ride.dropoffLocation, stops);
-    } catch (error) {
-      const points = [ride.pickupLocation].concat(stops, ride.dropoffLocation);
-      let km = 0;
-      for (let i = 1; i < points.length; i++) {
-        const leg = distanceKm(points[i - 1], points[i]);
-        km += Number.isFinite(leg) ? leg : 0;
+    const way = async (from, to, via) => {
+      try {
+        return await routeFor(from, to, via);
+      } catch (error) {
+        const points = [from].concat(via, to);
+        let km = 0;
+        for (let i = 1; i < points.length; i++) {
+          const leg = distanceKm(points[i - 1], points[i]);
+          km += Number.isFinite(leg) ? leg : 0;
+        }
+        source = "straight_line";
+        return {distanceKm: km, durationMinutes: 0, stops: via.length};
       }
-      route = {distanceKm: km, durationMinutes: 0, stops: stops.length};
-      source = "straight_line";
+    };
+    // A return trip: the way out to its last stop, and the way back.
+    const turn = turnPoint(ride);
+    if (turn) {
+      const [there, back] = await Promise.all([
+        way(ride.pickupLocation, turn, stops.slice(0, -1)),
+        way(turn, ride.dropoffLocation, [])]);
+      // The turn is a stop too.
+      const fare = withReturn(
+          fareFor(raw, Object.assign({}, there, {stops: stops.length}),
+              ride.rideType),
+          fareFor(raw, back, ride.rideType), returnSettings(raw).pricePercent);
+      return {fare, raw, distanceKm: there.distanceKm + back.distanceKm,
+        durationMinutes: there.durationMinutes + back.durationMinutes, source};
     }
+    const route = await way(ride.pickupLocation, ride.dropoffLocation, stops);
     const noStops = Object.assign({}, route, {stops: 0});
     const legacy = {legacy: true};
     return {fare: fareFor(raw, route, ride.rideType), raw,

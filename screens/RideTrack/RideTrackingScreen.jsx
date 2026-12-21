@@ -10,6 +10,7 @@ import { Alert } from '../../components/ui/alert';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import CarMarker from '../../components/CarMarker';
 import { remainingStops, stopsOf } from '../../utils/stops';
+import { endAddress } from '../../utils/returnTrip';
 import StopRows, { StopPin } from '../../components/trips/StopRows';
 import BookedForLine from '../../components/BookedForLine';
 import RouteDirections from '../../components/RouteDirections';
@@ -500,7 +501,7 @@ export default function RideTrackingScreen() {
         {driverData ? <ShareTripButton rideId={rideId} driver={driverData} style={{ marginTop: SPACE[2] }} /> : null}
 
         <View style={styles.journey}>
-          <RouteLine compact pickup={pickupLocation.address} dropoff={dropoffLocation.address} />
+          <RouteLine compact pickup={pickupLocation.address} dropoff={endAddress(rideData)} />
           <StopRows ride={rideData} />
           <BookedForLine ride={rideData} live style={{ marginTop: SPACE[3] }} />
         </View>

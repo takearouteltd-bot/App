@@ -1,6 +1,7 @@
 "use strict";
 
 const {feeBlocked} = require("./platformFee");
+const {turnPoint} = require("./returnTrip");
 
 /* Follow-on jobs (FOJ).
 
@@ -142,6 +143,8 @@ module.exports = (deps) => {
   function arrival(d, current, ride) {
     const drop = current.dropoffLocation;
     if (!d.location || !drop || !ride.pickupLocation) return null;
+    // Waiting at the far end of a return trip: nobody knows for how long.
+    if (current.returnArrivedAt && !current.returnLeftAt) return null;
     const left = (current.stops || []).slice(current.stopsCompleted || 0);
     let km = 0;
     let from = d.location;
@@ -177,7 +180,9 @@ module.exports = (deps) => {
       forMe: Boolean(ride.dispatch && ride.dispatch.driverId),
       rideType: ride.rideType || "RouteMini",
       pickupLocation: place(ride.pickupLocation),
-      dropoffLocation: place(ride.dropoffLocation),
+      // A return trip shows where it goes, not the pickup it ends at.
+      dropoffLocation: place(turnPoint(ride) || ride.dropoffLocation),
+      returnTrip: ride.returnTrip === true,
       stopCount: (ride.stops || []).length,
       fare: Number((ride.fare && ride.fare.total) || ride.offeredFare ||
         ride.fareEstimate || 0),

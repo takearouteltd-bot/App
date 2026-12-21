@@ -15,6 +15,7 @@ import { haptics } from '../../../utils/haptics';
 import { personName } from '../../../utils/format';
 import { classLabel } from '../../../constants/vehicleClasses';
 import { money } from '../../../utils/appConfig';
+import { endAddress } from '../../../utils/returnTrip';
 import { bookedWhen, declineBookedJob, followOnError, useBookedJobs } from '../../../utils/followOn';
 
 const PAY = { account: 'On account', card: 'Card (your terminal)', online: 'Paid online' };
@@ -93,9 +94,9 @@ export default function DriverBookedJobsScreen() {
             <View style={styles.chips}>
               <Chip label={classLabel(job.rideType)} active />
               <Chip label={PAY[job.collectBy] || 'Cash'} icon="wallet-outline" />
-              {job.stops?.length ? <Chip label={`${job.stops.length} stop${job.stops.length === 1 ? '' : 's'}`} icon="flag-outline" /> : null}
+              {job.stops?.length ? <Chip label={job.returnTrip === true ? 'Return trip' : `${job.stops.length} stop${job.stops.length === 1 ? '' : 's'}`} icon="flag-outline" /> : null}
             </View>
-            <RouteLine compact pickup={job.pickupLocation?.address} dropoff={job.dropoffLocation?.address} />
+            <RouteLine compact pickup={job.pickupLocation?.address} dropoff={endAddress(job)} />
             {job.customerName ? (
               <Text style={[TYPE.small, { marginTop: SPACE[2] }]} numberOfLines={1}>Customer: {personName(job.customerName)}</Text>
             ) : null}

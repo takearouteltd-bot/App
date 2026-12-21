@@ -34,9 +34,11 @@ const MAX_ACCURACY_M = 75;
 const TEXT = {
   pickup: { title: "You've arrived at the pickup", body: "Tap to open the job and press I've arrived." },
   dropoff: { title: "You've arrived at the destination", body: 'Tap to open the job and complete the trip.' },
+  // The far end of a return trip (utils/returnTrip.js).
+  turn: { title: "You've arrived", body: 'Tap to open the job and press Arrived, so your waiting time counts.' },
 };
 
-// { rideId, leg: 'pickup' | 'dropoff', point, armed, alerted }
+// { rideId, leg: 'pickup' | 'dropoff' | 'turn', point, armed, alerted }
 let watching = null;
 
 const isPoint = (p) => Number.isFinite(p?.latitude) && Number.isFinite(p?.longitude);
@@ -60,7 +62,7 @@ export function arrivalAlertId(rideId, leg) {
  * Starts watching for the car reaching a job's pickup or destination.
  * Calling it again for the same job and leg keeps what has been seen so far.
  * @param {string} rideId The job.
- * @param {'pickup'|'dropoff'} leg Which point.
+ * @param {'pickup'|'dropoff'|'turn'} leg Which point.
  * @param {{latitude: number, longitude: number}} point Where it is.
  */
 export function watchArrival(rideId, leg, point) {

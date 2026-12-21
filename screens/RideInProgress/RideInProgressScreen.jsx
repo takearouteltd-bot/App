@@ -10,6 +10,7 @@ import { Alert } from '../../components/ui/alert';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import CarMarker from '../../components/CarMarker';
 import { remainingStops } from '../../utils/stops';
+import { endAddress, onWayOut, turnPoint, useReturnWaiting } from '../../utils/returnTrip';
 import RouteDirections from '../../components/RouteDirections';
 import StopRows, { StopPin } from '../../components/trips/StopRows';
 import BookedForLine from '../../components/BookedForLine';
@@ -71,6 +72,8 @@ export default function RideInProgressScreen() {
   // "Follow trip": the sheet shrinks to one line and the map follows the car.
   const [following, setFollowing] = useState(false);
   const [etaMinutes, setEtaMinutes] = useState(null);
+  // A return trip: the driver waiting at the far end (utils/returnTrip.js).
+  const returnClock = useReturnWaiting(ride);
   const [sheetHeight, setSheetHeight] = useState(360);
   // Changing the destination (utils/destinationChange.js): pricing or
   // sending a request, the request whose outcome the passenger closed, and a
@@ -365,7 +368,7 @@ export default function RideInProgressScreen() {
 
   // The useful line now is the driver's remaining route to the dropoff.
   const routeFrom = driverLocation || pickupLocation;
-  const initialRegion = regionCovering([dropoffLocation, pickupLocation], 0.05);
+  const initialRegion = regionCovering([dropoffLocation, pickupLocation, turnPoint(ride)], 0.05);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -414,7 +417,13 @@ export default function RideInProgressScreen() {
             waypoints={remainingStops(ride)}
             strokeWidth={5}
             strokeColor={COLORS.midnight}
-            onReady={(r) => setEtaMinutes(Math.max(1, Math.round(r.duration)))}
+            onReady={(r) => {
+              // On the way out of a return trip: to the far end, not home.
+              const there = onWayOut(ride) && r.legs?.length > 1
+                ? r.legs.slice(0, -1).reduce((sum, l) => sum + l.duration, 0)
+                : r.duration;
+              setEtaMinutes(Math.max(1, Math.round(there)));
+            }}
           />
         ) : null}
       </MapView>
@@ -438,10 +447,10 @@ export default function RideInProgressScreen() {
             <View style={styles.followRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.followTitle} numberOfLines={1}>
-                  {etaMinutes ? `Arriving in ${etaMinutes} min` : 'On your way'}
+                  {returnClock ? returnClock.title : etaMinutes ? `Arriving in ${etaMinutes} min` : 'On your way'}
                 </Text>
                 <Text style={TYPE.small} numberOfLines={1}>
-                  {dropoffLocation?.address || 'To your destination'}
+                  {returnClock ? returnClock.detail : endAddress(ride) || 'To your destination'}
                 </Text>
               </View>
               <IconButton
@@ -459,9 +468,13 @@ export default function RideInProgressScreen() {
         <View style={styles.headRow}>
           <View style={{ flex: 1 }}>
             <Text style={TYPE.label}>Your ride</Text>
-            <Text style={TYPE.title}>On your way</Text>
+            <Text style={TYPE.title}>{returnClock ? 'Your driver is waiting' : 'On your way'}</Text>
             <Text style={[TYPE.small, { marginTop: SPACE[1] }]}>
-              {etaMinutes
+              {returnClock
+                ? "Go back to the car when you're ready to go home."
+                : etaMinutes && turnPoint(ride)
+                ? `About ${etaMinutes} min ${onWayOut(ride) ? 'to get there' : 'to get back'}.`
+                : etaMinutes
                 ? `About ${etaMinutes} min to your destination.`
                 : 'Your driver is taking you to the dropoff.'}
             </Text>
@@ -476,6 +489,12 @@ export default function RideInProgressScreen() {
             </View>
           ) : null}
         </View>
+
+        {returnClock ? (
+          <View style={styles.changeBanner}>
+            <Banner tone="info" icon="time-outline" title={returnClock.title} body={returnClock.detail} />
+          </View>
+        ) : null}
 
         {/* The driver's details ease in when they arrive instead of popping. */}
         {driverData ? (
@@ -557,7 +576,7 @@ export default function RideInProgressScreen() {
           <RouteLine
             compact
             pickup={pickupLocation?.address}
-            dropoff={dropoffLocation?.address}
+            dropoff={endAddress(ride)}
           />
           <StopRows ride={ride} />
           <BookedForLine ride={ride} live style={{ marginTop: SPACE[3] }} />

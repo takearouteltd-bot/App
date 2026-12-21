@@ -38,7 +38,9 @@ import { inUk } from '../../utils/ukArea';
 import { biddingEnabled, minOffer, fareAtPrice } from '../../utils/bidding';
 import { MAX_STOPS } from '../../utils/stops';
 import { passengerForField, prettyPhone, savePassengerContact } from '../../utils/bookingFor';
-import { priceTrip } from '../../utils/fares';
+import { priceReturnTrip, priceTrip } from '../../utils/fares';
+import { returnTripsOn, returnWaitingTerms } from '../../utils/returnTrip';
+import { km } from '../../utils/fareSoFar';
 import { RIDE_CLASSES } from '../../constants/vehicleClasses';
 import { bookLaterSettings, pickupStillOk, ukWhen } from '../../utils/bookLater';
 import BookLaterPicker from '../../components/BookLaterPicker';
@@ -48,6 +50,7 @@ import {
   SPACE,
   RADIUS,
   SHADOW,
+  Button,
   IconButton,
   Sheet,
   Banner,
@@ -79,6 +82,8 @@ export default function FareEstimationScreen({ route }) {
     if (journeyMissing && navigation.canGoBack()) navigation.goBack();
   }, [journeyMissing, navigation]);
 
+  const appConfig = useAppConfig();
+
   // Stops on the way, in order. The route (and so the fare, which is priced
   // on distance and time) goes through every one.
   // "Book again" passes the old trip's stops in.
@@ -92,6 +97,21 @@ export default function FareEstimationScreen({ route }) {
     setStops((list) => (list.length < MAX_STOPS ? [...list, added] : list));
     navigation.setParams({ addStop: undefined });
   }, [route.params?.addStop, navigation]);
+  // Return trip: out to the destination, the driver waits, and back to the
+  // pickup (utils/returnTrip.js). "Book again" passes the old trip's in.
+  const returnsOffered = returnTripsOn(appConfig);
+  const [wantsReturn, setWantsReturn] = useState(route.params?.returnTrip === true);
+  useEffect(() => {
+    if (route.params?.returnTrip !== undefined) setWantsReturn(route.params.returnTrip === true);
+  }, [route.params?.returnTrip]);
+  const returnTrip = returnsOffered && wantsReturn;
+  // The turn is one of the stops, so it takes one of their places.
+  const maxStops = returnTrip ? MAX_STOPS - 1 : MAX_STOPS;
+  const wayPoints = useMemo(
+    () => (returnTrip && destination ? [...stops, destination] : stops),
+    [returnTrip, stops, destination]
+  );
+  const endPoint = returnTrip ? origin : destination;
   const removeStop = (index) => setStops((list) => list.filter((_, i) => i !== index));
   // Booked for someone else (BookForSomeoneScreen): { name, phone } or null.
   const [passengerFor, setPassengerFor] = useState(route.params?.passengerFor || null);
@@ -118,12 +138,13 @@ export default function FareEstimationScreen({ route }) {
   const auth = getAuth();
   const currentUser = auth.currentUser;
 
-  const appConfig = useAppConfig();
   // Which working city the pickup is in, so only that city's drivers get it.
   const cities = useCities();
   const wholeUk = useWholeUk();
   const [distance, setDistance] = useState(0);
   const [duration, setDuration] = useState(0);
+  // The way back of a return trip, already part of distance and duration.
+  const [wayBack, setWayBack] = useState(null);
   const [selectedRide, setSelectedRide] = useState('RouteMini');
   const [loading, setLoading] = useState(false);
   const [routeCalculated, setRouteCalculated] = useState(false);
@@ -133,7 +154,7 @@ export default function FareEstimationScreen({ route }) {
   const [routeAttempt, setRouteAttempt] = useState(0);
   // A new stop means a new route: the old price must not be bookable meanwhile.
   // A new pickup or destination (e.g. after "Someone else") is a new route too.
-  const journeyKey = `${origin?.latitude},${origin?.longitude}>${destination?.latitude},${destination?.longitude}`;
+  const journeyKey = `${origin?.latitude},${origin?.longitude}>${destination?.latitude},${destination?.longitude}${returnTrip ? '>back' : ''}`;
   useEffect(() => {
     setRouteCalculated(false);
     setRouteFailed(false);
@@ -216,7 +237,14 @@ export default function FareEstimationScreen({ route }) {
       const surge = surgeMultiplier(appConfig);
       const vatRate = vatPercent / 100;
 
-      const priced = priceTrip(appConfig.fares, rideType, distance, duration, surge, stops.length);
+      const priced = returnTrip && wayBack
+        ? priceReturnTrip(
+          appConfig.fares, rideType,
+          { distanceKm: distance - wayBack.distance, minutes: duration - wayBack.duration },
+          { distanceKm: wayBack.distance, minutes: wayBack.duration },
+          surge, wayPoints.length, Math.min(100, appConfig.returnTrips.pricePercent)
+        )
+        : priceTrip(appConfig.fares, rideType, distance, duration, surge, wayPoints.length);
       const { baseFare, distanceFare, timeFare, distanceInMiles } = priced;
       const fareBeforeVAT = priced.beforeVat;
 
@@ -243,6 +271,14 @@ export default function FareEstimationScreen({ route }) {
         stops: priced.stops,
         perStop: priced.perStop,
         stopCharge: Number(priced.stopCharge.toFixed(2)),
+        ...(priced.returnFare !== undefined
+          ? {
+            returnFare: Number(priced.returnFare.toFixed(2)),
+            returnMiles: priced.returnMiles,
+            returnPercent: priced.returnPercent,
+            returnShare: priced.returnShare,
+          }
+          : {}),
         surgeMultiplier: surge,
         rideMultiplier: 1,
         vat: Number(vatAmount.toFixed(2)),
@@ -251,7 +287,7 @@ export default function FareEstimationScreen({ route }) {
         subtotal: Number(discountedFare.toFixed(2)),
       };
     },
-    [distance, duration, promoApplied, discount, appConfig, stops.length]
+    [distance, duration, wayBack, returnTrip, promoApplied, discount, appConfig, wayPoints.length]
   );
 
   /* ================= PROMO =================
@@ -403,7 +439,10 @@ export default function FareEstimationScreen({ route }) {
           address: origin.address || 'Pickup location',
         },
 
-        stops: stops.map((s) => ({
+        // A return trip: the turning point is the last stop, and the trip ends
+        // where it started (utils/returnTrip.js).
+        ...(returnTrip ? { returnTrip: true } : {}),
+        stops: wayPoints.map((s) => ({
           latitude: s.latitude,
           longitude: s.longitude,
           address: s.description || s.address || 'Stop',
@@ -415,9 +454,9 @@ export default function FareEstimationScreen({ route }) {
         ...(passengerForField(passengerFor) ? { passengerFor: passengerForField(passengerFor) } : {}),
 
         dropoffLocation: {
-          latitude: destination.latitude,
-          longitude: destination.longitude,
-          address: destination.description || destination.address || 'Dropoff location',
+          latitude: endPoint.latitude,
+          longitude: endPoint.longitude,
+          address: endPoint.description || endPoint.address || 'Dropoff location',
         },
 
         route: {
@@ -519,6 +558,15 @@ export default function FareEstimationScreen({ route }) {
     }
   };
 
+  // They added the far end as a stop and came back to the pickup by hand.
+  const couldBeReturn = returnsOffered && !returnTrip && stops.length > 0 && km(origin, destination) < 0.3;
+  const makeReturn = () => {
+    const turn = stops[stops.length - 1];
+    setStops(stops.slice(0, -1));
+    setWantsReturn(true);
+    navigation.setParams({ destination: turn });
+  };
+
   const selectedOption = RIDE_OPTIONS.find((r) => r.id === selectedRide);
   const fare = calculateFareDetails(selectedOption.id);
   const floor = minOffer(fare.total, appConfig);
@@ -570,12 +618,19 @@ export default function FareEstimationScreen({ route }) {
           <RouteDirections
             key={`${routeAttempt}-${journeyKey}`}
             origin={origin}
-            destination={destination}
-            waypoints={stops.map((s) => ({ latitude: s.latitude, longitude: s.longitude }))}
+            destination={endPoint}
+            waypoints={wayPoints.map((s) => ({ latitude: s.latitude, longitude: s.longitude }))}
             strokeWidth={4}
             strokeColor={COLORS.primary}
             onError={() => setRouteFailed(true)}
             onReady={(result) => {
+              // The way back is priced on its own, so it must be known.
+              const back = returnTrip ? result.legs?.[wayPoints.length] : null;
+              if (returnTrip && !back) {
+                setRouteFailed(true);
+                return;
+              }
+              setWayBack(back);
               setDistance(result.distance);
               setDuration(result.duration);
               setRouteCalculated(true);
@@ -632,6 +687,38 @@ export default function FareEstimationScreen({ route }) {
               </TouchableOpacity>
             </View>
           ))}
+          {returnTrip ? (
+            <View style={styles.stopRow}>
+              <View style={styles.stopDot}>
+                <Ionicons name="return-down-back" size={13} color={COLORS.lime} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.returnText} numberOfLines={1}>Then back to your pickup</Text>
+                <Text style={TYPE.caption}>
+                  Your driver waits for you there. {returnWaitingTerms(appConfig.returnTrips, appConfig.currency) || 'No charge for waiting'}.
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setWantsReturn(false)}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                accessibilityRole="button"
+                accessibilityLabel="Remove the return trip"
+              >
+                <Ionicons name="close-circle" size={20} color={COLORS.faint} />
+              </TouchableOpacity>
+            </View>
+          ) : null}
+          {couldBeReturn ? (
+            <View style={{ marginTop: SPACE[3] }}>
+              <Banner
+                tone="info"
+                icon="return-down-back"
+                title="Coming back to where you started?"
+                body="Book it as a return trip: the way back costs less and your driver waits for you."
+                action={<Button size="small" title="Make it a return trip" onPress={makeReturn} />}
+              />
+            </View>
+          ) : null}
           {/* Who's riding: the booker, or someone they book for. */}
           <View style={styles.whoRow}>
             <Segmented
@@ -644,10 +731,18 @@ export default function FareEstimationScreen({ route }) {
               onChange={(v) => (v === 'me' ? bookForMe() : bookForSomeone())}
             />
             {/* Add a stop sits beside it, so the box is shorter. */}
-            {stops.length < MAX_STOPS ? (
+            {stops.length < maxStops ? (
               <Chip icon="add" label={stops.length ? 'Stop' : 'Add stop'} onPress={addStop} />
             ) : null}
           </View>
+          {returnsOffered && !returnTrip && !couldBeReturn ? (
+            <Chip
+              icon="return-down-back"
+              label="Return trip: driver waits and brings you back"
+              onPress={() => setWantsReturn(true)}
+              style={{ alignSelf: 'flex-start', marginTop: SPACE[3] }}
+            />
+          ) : null}
           {passengerFor ? (
             <TouchableOpacity
               style={styles.forRow}
@@ -913,7 +1008,7 @@ export default function FareEstimationScreen({ route }) {
                   rate per mile are not shown to passengers or drivers
                   (M&S, 20 Nov 2026). */}
               <Row
-                label={`Distance · ${Math.round(fare.distanceInMiles * 10) / 10} mi`}
+                label={`${fare.returnFare !== undefined ? 'Way there' : 'Distance'} · ${Math.round((fare.distanceInMiles - (fare.returnMiles || 0)) * 10) / 10} mi`}
                 value={money((Number(fare.baseFare) || 0) + (Number(fare.distanceFare) || 0))}
               />
               {fare.timeFare > 0 ? (
@@ -924,6 +1019,9 @@ export default function FareEstimationScreen({ route }) {
               ) : null}
               {fare.stopCharge > 0 ? (
                 <Row label={`Stops (${fare.stops}) at ${money(fare.perStop)}`} value={money(fare.stopCharge)} />
+              ) : null}
+              {fare.returnFare !== undefined ? (
+                <Row label={`Way back · ${fare.returnMiles} mi`} value={money(fare.returnFare)} />
               ) : null}
               {minimumApplied ? (
                 <Row label="Minimum fare" value={money(appConfig.fares.minimumFare)} />
@@ -1092,6 +1190,7 @@ const styles = StyleSheet.create({
   forRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE[2], marginTop: SPACE[2] },
   forText: { flex: 1, ...TYPE.small, color: COLORS.midnight, fontWeight: '600' },
   forEdit: { ...TYPE.small, color: COLORS.blue, fontWeight: '700' },
+  returnText: { ...TYPE.small, color: COLORS.ink, fontWeight: '600' },
   stopMarker: {
     width: 24, height: 24, borderRadius: 12, backgroundColor: COLORS.midnight,
     borderWidth: 2, borderColor: COLORS.white, alignItems: 'center', justifyContent: 'center',

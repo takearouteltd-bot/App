@@ -9,7 +9,7 @@
 // demo-tar. Run like fleet-e2e.mjs (see README).
 import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator, addDoc, collection, doc, setDoc, updateDoc } from 'firebase/firestore';
+import { getFirestore, connectFirestoreEmulator, addDoc, collection, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -302,6 +302,50 @@ r = await settled(id);
 assert.equal(val(r.pricing), 'checked'); assert.equal(val(r.priceCheck.mapValue.fields.source), 'straight_line');
 await adminSet(`rides/${id}`, { status: 'completed' }, true);
 routesDown = false;
+
+step('return trips: refused while off; when on, the way back is half price, and the waiting terms are stamped');
+await adminSet('config/app', { currency: 'GBP', returnTrips: { enabled: 0 } });
+const AIRPORT = { latitude: 52.45, longitude: -1.75, address: 'Airport' };
+const bookReturn = (fare, extra = {}) => addDoc(collection(R.db, 'rides'), {
+  riderId: rider, driverId: null, status: 'searching', rideType: 'RouteMini', returnTrip: true,
+  pickupLocation: REDDITCH, stops: [AIRPORT], stopsCompleted: 0, dropoffLocation: REDDITCH,
+  fare: { discount: 0, promoCode: null, vatPercent: 20, stopCharge: 0, mileRates: [], ...fare }, cityId: null, paymentMethod: 'card', ...extra,
+}).then((x) => x.id);
+// The fake route is 1 mile each way: 4.50 out + 2.25 back = 6.75, 8.10 with VAT.
+id = await bookReturn({ total: 8.1 });
+r = await settled(id);
+assert.equal(val(r.status), 'cancelled'); assert.match(val(r.cancelMessage), /Return trips are not available/);
+await adminSet('config/app', { currency: 'GBP', returnTrips: { enabled: 1, freeMinutes: 10 } });
+id = await bookReturn({ total: 5.4 });
+r = await settled(id);
+assert.equal(val(r.status), 'cancelled', 'the one-way price is refused');
+id = await bookReturn({ total: 8.1 }, { dropoffLocation: LONDON });
+r = await settled(id);
+assert.equal(val(r.status), 'cancelled', 'it must come back to the pickup');
+await assert.rejects(bookReturn({ total: 8.1 }, { returnArrivedAt: new Date() }), 'the waiting clock is not the booking\'s');
+const tripId = await bookReturn({ total: 8.1, returnShare: 0.9 });
+r = await settled(tripId);
+assert.equal(val(r.pricing), 'checked');
+assert.equal(Number(val(r.priceCheck.mapValue.fields.expectedTotal)), 8.1);
+assert.ok(Math.abs(Number(val(r.fare.mapValue.fields.returnShare)) - 1 / 3) < 0.001, 'the server\'s own share');
+assert.equal(val(r.returnWaitingPolicy.mapValue.fields.freeMinutes), '10');
+
+step('return trips: the driver marks arriving at the far end and starting back, once each, at the server time');
+const RD = mk('returndriver');
+const rdrv = (await createUserWithEmailAndPassword(RD.auth, 'return-bc@test.dev', 'secret123')).user.uid;
+await adminSet(`drivers/${rdrv}`, { approved: true, onboardingComplete: true, status: 'on_ride', location: { latitude: 52.451, longitude: -1.751 } });
+await fetch(`${REST}/drivers/${rdrv}?updateMask.fieldPaths=lastUpdated`, { method: 'PATCH', headers: H, body: JSON.stringify({ fields: { lastUpdated: { timestampValue: new Date().toISOString() } } }) });
+await adminSet(`rides/${tripId}`, { status: 'ongoing', driverId: rdrv }, true);
+const tripRef = doc(RD.db, 'rides', tripId);
+await assert.rejects(updateDoc(tripRef, { returnLeftAt: serverTimestamp() }), 'not before arriving');
+await assert.rejects(updateDoc(tripRef, { stopsCompleted: 1, returnArrivedAt: new Date(Date.now() - 3600e3) }), 'not back-dated');
+await updateDoc(tripRef, { stopsCompleted: 1, returnArrivedAt: serverTimestamp() });
+for (let i = 0; i < 80 && !r.returnWaitCheck; i++) { await sleep(500); r = await adminGet(`rides/${tripId}`); }
+assert.equal(val(r.returnWaitCheck.mapValue.fields.ok), true);
+await updateDoc(tripRef, { returnLeftAt: serverTimestamp() });
+await assert.rejects(updateDoc(tripRef, { returnLeftAt: serverTimestamp() }), 'once');
+await adminSet(`rides/${tripId}`, { status: 'completed' }, true);
+await adminSet('config/app', { currency: 'GBP' });
 
 step('a driver cannot change their own car type after approval; an admin can');
 const drv = (await createUserWithEmailAndPassword(D.auth, 'driver-bc@test.dev', 'secret123')).user.uid;
