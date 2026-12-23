@@ -269,6 +269,7 @@ module.exports = (deps) => {
   const {FieldValue, Timestamp} = require("firebase-admin/firestore");
   const {invoiceEmail, balanceEmail} = require("./fleetInvoiceEmail");
   const {waitThen} = require("./offerTimer");
+  const tariffs = require("./fleetTariffs");
   const out = {};
 
   /* ------------------------------ helpers ---------------------------- */
@@ -596,38 +597,114 @@ module.exports = (deps) => {
    * has them.
    * @param {Object} raw config/app data.
    * @param {Object} fleet Fleet data.
+   * @param {string=} list "day" (default), "night" or "holiday"
+   *   (fleetTariffs.js): night and holiday prices fall back, field by
+   *   field, to the Day prices.
    * @return {Object} Raw config for fareFor.
    */
-  function withFleetPrices(raw, fleet) {
+  function withFleetPrices(raw, fleet, list) {
     if (!fleet || fleet.ownFares !== true || !fleet.fares ||
         typeof fleet.fares !== "object") {
       return raw;
     }
+    const own = tariffs.listPrices(fleet, list || "day");
     const fares = Object.assign({}, (raw && raw.fares) || {});
-    Object.keys(fleet.fares).forEach((k) => {
-      if (FLEET_PRICE_FIELD.test(k)) fares[k] = fleet.fares[k];
+    Object.keys(own).forEach((k) => {
+      if (FLEET_PRICE_FIELD.test(k)) fares[k] = own[k];
     });
     // A blank mile on the fleet's list costs the fleet's per-mile price,
     // never TakeARoute's price for that mile.
     Object.keys(fares).forEach((k) => {
-      if (/Mile([2-9]|10)$/.test(k) && !(k in fleet.fares)) delete fares[k];
+      if (/Mile([2-9]|10)$/.test(k) && !(k in own)) delete fares[k];
     });
     return Object.assign({}, raw, {fares});
   }
 
+  /* England and Wales bank holidays (gov.uk), kept in
+     config/bankHolidays and fetched again after a week. */
+  let bankCache = null;
+  const BANK_KEEP_MS = 7 * 24 * 3600 * 1000;
+
   /**
-   * The prices for a fleet's phone booking.
-   * @param {Object|string} fleet Fleet data, or its id.
-   * @return {Promise<Object>} Raw config for fareFor.
+   * UK bank holiday dates, for holiday and night prices.
+   * @return {Promise<Set<string>>} "YYYY-MM-DD" dates.
    */
-  async function phonePricing(fleet) {
+  async function bankHolidays() {
+    if (bankCache && Date.now() - bankCache.at < 3600 * 1000) {
+      return bankCache.dates;
+    }
+    const ref = db.collection("config").doc("bankHolidays");
+    const snap = await ref.get().catch(() => null);
+    const kept = snap && snap.exists ? snap.data() : null;
+    let dates = kept && Array.isArray(kept.dates) ? kept.dates : null;
+    const fetched = kept ? toMillis(kept.fetchedAt) || 0 : 0;
+    if (!dates || Date.now() - fetched > BANK_KEEP_MS) {
+      try {
+        const res = await fetch("https://www.gov.uk/bank-holidays.json");
+        const body = await res.json();
+        const events = body && body["england-and-wales"] &&
+          body["england-and-wales"].events;
+        const fresh = Array.isArray(events) ?
+          events.map((e) => String(e.date)).filter((x) =>
+            /^\d{4}-\d{2}-\d{2}$/.test(x)) : [];
+        if (fresh.length) {
+          dates = fresh;
+          await ref.set({dates, fetchedAt: FieldValue.serverTimestamp(),
+            source: "https://www.gov.uk/bank-holidays.json"}).catch(() => null);
+        }
+      } catch (error) {
+        console.warn("Bank holidays: gov.uk not reached:", error.message);
+      }
+    }
+    const set = new Set(dates && dates.length ? dates :
+      tariffs.BANK_HOLIDAYS_FALLBACK);
+    bankCache = {at: Date.now(), dates: set};
+    return set;
+  }
+
+  /**
+   * The prices for a fleet's phone booking at its pickup time: the fleet's
+   * Day, Night or Holiday prices (fleetTariffs.js), or TakeARoute's.
+   * @param {Object|string} fleet Fleet data, or its id.
+   * @param {?number=} atMs Pickup time; now when left out.
+   * @return {Promise<Object>} Raw config for fareFor, plus tariff ("day",
+   *   "night" or "holiday") and fleetData (for its fixed prices).
+   */
+  async function phonePricing(fleet, atMs) {
     let data = fleet;
     if (typeof fleet === "string") {
       const snap = await db.collection("fleets").doc(fleet).get()
           .catch(() => null);
       data = snap && snap.exists ? snap.data() : null;
     }
-    return withFleetPrices(await rawConfig(), data);
+    const at = Number.isFinite(atMs) ? atMs : Date.now();
+    const holidays = tariffs.needsBankHolidays(data) ?
+      await bankHolidays() : null;
+    const tariff = tariffs.tariffAt(data, at, holidays);
+    return Object.assign(withFleetPrices(await rawConfig(), data, tariff),
+        {tariff, fleetData: data || null});
+  }
+
+  /**
+   * A fare at the fleet's fixed price for the trip, when one covers it (an
+   * airport run): only for a one-way trip with no stops. The office can
+   * still type another price over it.
+   * @param {Object} fare The mileage fare.
+   * @param {Object} raw From phonePricing.
+   * @param {Object} pickup Point.
+   * @param {Object} dropoff Point.
+   * @param {string} rideType Vehicle class id.
+   * @param {boolean} plain One way with no stops.
+   * @return {Object} The fare, at the fixed price if one applies.
+   */
+  function withFixedPrice(fare, raw, pickup, dropoff, rideType, plain) {
+    if (!plain || !raw || !raw.fleetData) return fare;
+    const hit = tariffs.fixedRouteFor(raw.fleetData, pickup, dropoff,
+        RIDE_TYPES[rideType] || "normal");
+    if (!hit) return fare;
+    // Not an agreed price: a change of address prices it again.
+    return Object.assign(fareAtAgreedPrice(fare, hit.price),
+        {agreedPrice: false, fixedRoute: hit.name});
   }
 
   /**
@@ -3271,13 +3348,28 @@ module.exports = (deps) => {
 
   /* Address search for the booking form, through Google Places (New), so
      the dashboard needs no Maps key of its own. UK addresses first. */
+  /**
+   * Fleet staff, or a TakeARoute admin (who sets a fleet's fixed prices
+   * from the fleet's page), or throws.
+   * @param {Object} context Callable context.
+   * @return {Promise<void>}
+   */
+  async function assertStaffOrAdmin(context) {
+    if (!context.auth) throw new HttpsError("unauthenticated", "Sign in.");
+    const snap = await db.collection("fleetManagers").doc(context.auth.uid)
+        .get();
+    const m = snap.exists ? snap.data() : null;
+    if (m && m.isActive === true && m.fleetId) return;
+    await assertAdmin(context);
+  }
+
   out.fleetPlaceSearch = functions.https.onCall(async (data, context) => {
-    await assertFleetManager(context, false);
+    await assertStaffOrAdmin(context);
     return {results: await placeSearch(data)};
   });
 
   out.fleetPlaceDetails = functions.https.onCall(async (data, context) => {
-    await assertFleetManager(context, false);
+    await assertStaffOrAdmin(context);
     return placeDetails(data);
   });
 
@@ -3455,14 +3547,23 @@ module.exports = (deps) => {
     }
     // Out and back: dropoff is where they are going (returnTrip.js asPhone).
     const isReturn = Boolean(data && data.returnTrip === true);
+    // Priced at the pickup time: Day, Night or Holiday prices.
+    const atMs = data && data.pickupAt ? Number(new Date(data.pickupAt)) :
+      null;
     const [{route, fareOn}, raw] = await Promise.all([
-      phoneRoute(pickup, dropoff, stops, isReturn), phonePricing(me.fleet)]);
+      phoneRoute(pickup, dropoff, stops, isReturn),
+      phonePricing(me.fleet, Number.isFinite(atMs) ? atMs : null)]);
     const fares = {};
     // The way back's part of each price, for the operator to read out.
     const backs = {};
+    // Which classes are at one of the fleet's fixed prices, and its name.
+    const fixed = {};
+    const plain = !isReturn && !stops.length;
     BOOKABLE_TYPES.forEach((id) => {
-      const fare = fareOn(raw, id);
+      const fare = withFixedPrice(fareOn(raw, id), raw, pickup, dropoff, id,
+          plain);
       fares[id] = fare.total;
+      if (fare.fixedRoute) fixed[id] = fare.fixedRoute;
       if (isReturn) {
         backs[id] = Number((fare.returnFare *
           (1 + fare.vatPercent / 100)).toFixed(2));
@@ -3474,8 +3575,67 @@ module.exports = (deps) => {
       durationMinutes: Math.round(route.durationMinutes),
       currency: (raw.currency || "GBP").toUpperCase(),
       fares,
+      tariff: raw.tariff || "day",
+      fixed,
     };
   }, "quoteFleetBooking");
+
+  /* THE FLEET'S PRICES (fleetTariffs.js): its Day, Night and Holiday
+     price lists, when each applies, its waiting charge and its fixed
+     prices. Saved by the fleet's owner from their dashboard, or by a
+     TakeARoute admin from the fleet's page (M&S, 23 Dec 2026: fleets set
+     their own prices, live straight away). Every value is checked, and
+     each save is recorded in fleets/{id}/priceChanges: who, when, what. */
+  out.saveFleetPrices = functions.https.onCall(async (data, context) => {
+    const d = data || {};
+    let fleetId;
+    let by;
+    const mine = context.auth ? await db.collection("fleetManagers")
+        .doc(context.auth.uid).get() : null;
+    const m = mine && mine.exists ? mine.data() : null;
+    if (m && m.isActive === true && m.fleetId) {
+      const me = await assertFleetManager(context, true);
+      fleetId = me.fleetId;
+      by = {uid: me.uid, name: m.name || m.email || "Owner", role: "owner"};
+    } else {
+      await assertAdmin(context);
+      fleetId = text(d.fleetId, 128);
+      if (!fleetId) throw new HttpsError("invalid-argument", "Which fleet?");
+      const a = await db.collection("admins").doc(context.auth.uid).get();
+      by = {uid: context.auth.uid, name: (a.exists && (a.data().name ||
+        a.data().email)) || "TakeARoute", role: "admin"};
+    }
+    let clean;
+    try {
+      clean = tariffs.cleanPrices(d);
+    } catch (error) {
+      throw new HttpsError("invalid-argument", error.message);
+    }
+    const ref = db.collection("fleets").doc(fleetId);
+    const changes = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) {
+        throw new HttpsError("not-found", "This fleet no longer exists.");
+      }
+      const old = snap.data();
+      const before = {};
+      Object.keys(clean).forEach((k) => {
+        before[k] = old[k] === undefined ? null : old[k];
+      });
+      const diff = tariffs.priceChanges(before, clean);
+      if (!diff.length) return diff;
+      tx.update(ref, Object.assign({}, clean, {
+        pricesUpdatedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      }));
+      tx.set(ref.collection("priceChanges").doc(), {
+        at: FieldValue.serverTimestamp(), by, changes: diff,
+        count: diff.length,
+      });
+      return diff;
+    });
+    return {saved: changes.length > 0, changes: changes.length};
+  });
 
   /* Books a phone job and sends it to a driver now, or at the booked
      time. */
@@ -3559,11 +3719,13 @@ module.exports = (deps) => {
       if (!later) assertReachable(drv);
     }
 
-    const raw = await phonePricing(me.fleet);
+    const raw = await phonePricing(me.fleet, pickupAtMs);
     if (returnTrip) assertReturnsOn(raw);
     const [{route, fareOn}, cfg] = await Promise.all([
       phoneRoute(pickup, goingTo, via, returnTrip), loadAppConfig()]);
-    let fare = fareOn(raw, rideType);
+    const mileage = Object.assign(fareOn(raw, rideType), {tariff: raw.tariff});
+    let fare = withFixedPrice(mileage, raw, pickup, goingTo, rideType,
+        !returnTrip && !via.length);
     const agreed = d.agreedPrice !== undefined && d.agreedPrice !== null &&
       d.agreedPrice !== "" ? Number(d.agreedPrice) : null;
     if (agreed !== null) {
@@ -3647,7 +3809,8 @@ module.exports = (deps) => {
       currency: fare.currency,
       blockedDriverIds: [],
       declinedBy: [],
-      waitingPolicy: Object.assign({}, cfg.waiting),
+      // The fleet's own waiting charge, when it set one (fleetTariffs.js).
+      waitingPolicy: tariffs.waitingFor(raw.fleetData, cfg.waiting),
       // Phone jobs are cash, so no cancellation fee is ever charged.
       cancellationPolicy: {fee: 0, freeMinutes: 0, arrivedFee: 0,
         noShowWaitMinutes: cfg.cancellation.noShowWaitMinutes,
@@ -3709,12 +3872,14 @@ module.exports = (deps) => {
    * @param {Object} dropoff Point.
    * @param {string} rideType Vehicle class.
    * @param {Object|string} fleet The fleet (or its id): its own prices.
+   * @param {?number=} atMs Pickup time (now when left out).
    * @return {Promise<Object>} {distanceKm, durationMinutes, total, currency}
    */
-  async function quoteOne(pickup, dropoff, rideType, fleet) {
+  async function quoteOne(pickup, dropoff, rideType, fleet, atMs) {
     const [route, raw] = await Promise.all([
-      routeFor(pickup, dropoff, []), phonePricing(fleet)]);
-    const fare = fareFor(raw, route, rideType);
+      routeFor(pickup, dropoff, []), phonePricing(fleet, atMs)]);
+    const fare = withFixedPrice(fareFor(raw, route, rideType), raw, pickup,
+        dropoff, rideType, true);
     return {distanceKm: Number(route.distanceKm.toFixed(2)),
       durationMinutes: Math.round(route.durationMinutes),
       total: fare.total, currency: fare.currency};
@@ -3727,15 +3892,17 @@ module.exports = (deps) => {
    * @param {Array} stops Points in between.
    * @param {Array} types Vehicle class ids.
    * @param {Object|string} fleet The fleet (or its id): its own prices.
+   * @param {?number=} atMs Pickup time (now when left out).
    * @return {Promise<Object>} {distanceKm, durationMinutes, fares, currency}
    */
-  async function quoteTypes(pickup, dropoff, stops, types, fleet) {
+  async function quoteTypes(pickup, dropoff, stops, types, fleet, atMs) {
     const [route, raw] = await Promise.all([
-      routeFor(pickup, dropoff, stops || []), phonePricing(fleet)]);
+      routeFor(pickup, dropoff, stops || []), phonePricing(fleet, atMs)]);
     const fares = {};
     let currency = "GBP";
     types.forEach((t) => {
-      const f = fareFor(raw, route, t);
+      const f = withFixedPrice(fareFor(raw, route, t), raw, pickup, dropoff,
+          t, !(stops || []).length);
       fares[t] = f.total;
       currency = f.currency;
     });
@@ -4056,12 +4223,25 @@ module.exports = (deps) => {
       throw new HttpsError("invalid-argument",
           "Enter a price above zero, or leave it empty.");
     }
+    // Priced at the pickup time (Day, Night or Holiday prices): a new time
+    // that falls in other prices prices it again.
+    const oldAt = toMillis(ride.pickupAt) || null;
+    const newAt = d.pickupAt === undefined ? oldAt :
+      d.pickupAt ? Number(new Date(d.pickupAt)) : null;
+    const atMs = Number.isFinite(newAt) ? newAt : null;
+    let priced = null;
     if (moved || rideType !== ride.rideType || priceGiven) {
-      const raw = await phonePricing(ride.fleetId);
+      priced = await phonePricing(ride.fleetId, atMs);
+    } else if (newAt !== oldAt) {
+      const p = await phonePricing(ride.fleetId, atMs);
+      if (p.tariff !== ((ride.fare && ride.fare.tariff) || "day")) priced = p;
+    }
+    if (priced) {
+      const raw = priced;
       // One already booked can still be changed if they are switched off.
       if (isReturn && !wasReturn) assertReturnsOn(raw);
       const {route, fareOn} = await phoneRoute(pickup, goingTo, via, isReturn);
-      let fare = fareOn(raw, rideType);
+      let fare = Object.assign(fareOn(raw, rideType), {tariff: raw.tariff});
       if (isReturn && !wasReturn) {
         update.returnTrip = true;
         update.returnWaitingPolicy = returnSettings(raw);
@@ -4073,7 +4253,12 @@ module.exports = (deps) => {
       const keep = !priceGiven && ride.fare && ride.fare.agreedPrice === true ?
         Number(ride.fare.total) : null;
       const price = priceGiven ? agreed : keep;
-      if (price !== null) fare = fareAtAgreedPrice(fare, price);
+      if (price !== null) {
+        fare = fareAtAgreedPrice(fare, price);
+      } else {
+        fare = withFixedPrice(fare, raw, pickup, goingTo, rideType,
+            !isReturn && !via.length);
+      }
       Object.assign(update, {
         pickupLocation: pickup, dropoffLocation: dropoff, stops, rideType,
         route: {

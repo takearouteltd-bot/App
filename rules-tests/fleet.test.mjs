@@ -33,6 +33,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'fleets/f1'), { name: 'A Cars', joinCode: 'ABC123', dispatchLeadMinutes: 20, phone: '' });
     await setDoc(doc(db, 'fleets/f2'), { name: 'B Cars', joinCode: 'XYZ789' });
     await setDoc(doc(db, 'fleets/f1/customers/+447700900000'), { name: 'Ann', phone: '+447700900000', bookings: 1 });
+    await setDoc(doc(db, 'fleets/f1/priceChanges/c1'), { by: { role: 'owner' }, changes: [], count: 0 });
     await setDoc(doc(db, 'fleets/f1/blockedNumbers/+447700900999'), { phone: '+447700900999', reason: 'x' });
     await setDoc(doc(db, 'fleetWallets/f1'), { availableBalance: 10 });
     await setDoc(doc(db, 'fleetWallets/f1/transactions/t1'), { amount: 10 });
@@ -1020,3 +1021,15 @@ test('M13: once old apps are off, a passenger reads a driver only while that dri
 });
 test('M13: a passenger cannot pre-set the driver card on a booking', () =>
   assertFails(setDoc(doc(as('r1'), 'rides/card1'), { riderId: 'r1', status: 'searching', driverCard: { name: 'Fake' } })));
+
+// A fleet's prices are saved only through saveFleetPrices (checked values,
+// a record of each change): the owner cannot write them directly; staff can
+// read the record of changes, other fleets cannot, and nobody writes it.
+test('fleet prices: no direct writes; the change record is read-only', async () => {
+  await assertFails(updateDoc(doc(as('own1'), 'fleets/f1'), { fares: { normalPerMile: 9 } }));
+  await assertFails(updateDoc(doc(as('own1'), 'fleets/f1'), { ownFares: true }));
+  await assertFails(updateDoc(doc(as('own1'), 'fleets/f1'), { waiting: { on: true } }));
+  await assertSucceeds(getDoc(doc(as('op1'), 'fleets/f1/priceChanges/c1')));
+  await assertFails(getDoc(doc(as('own2'), 'fleets/f1/priceChanges/c1')));
+  await assertFails(setDoc(doc(as('own1'), 'fleets/f1/priceChanges/c2'), { changes: [] }));
+});

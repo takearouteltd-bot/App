@@ -1517,6 +1517,13 @@ service cloud.firestore {
         request.resource.data.get("dispatchLeadMinutes", 20) <= 180
       );
 
+      /* Every change to the fleet's prices: who, when and what
+         (saveFleetPrices in functions/fleet.js, the only writer). */
+      match /priceChanges/{changeId} {
+        allow read: if isAdmin() || fleetStaffOf(fleetId);
+        allow write: if false;
+      }
+
       /* Phone booking customers, kept per fleet. Staff may edit a
          customer's name and notes; bookings are counted by the server. */
       /* A contact card is made as soon as the operator types a new

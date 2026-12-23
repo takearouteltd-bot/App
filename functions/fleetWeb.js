@@ -536,8 +536,10 @@ module.exports = (deps) => {
       throw new HttpsError("invalid-argument",
           "Choose a pickup and a destination.");
     }
+    // Priced at the pickup time (the fleet's night or holiday prices).
+    const at = data.pickupAt ? Number(new Date(data.pickupAt)) : null;
     const q = await booking.quoteTypes(pickup, dropoff, [], settings.types,
-        fleet);
+        fleet, Number.isFinite(at) ? at : null);
     return {durationMinutes: q.durationMinutes, currency: q.currency,
       fares: settings.types.map((t) => Object.assign({id: t, fare: q.fares[t]},
           TYPE_INFO[t]))};

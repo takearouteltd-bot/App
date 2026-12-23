@@ -555,8 +555,11 @@ module.exports = (deps) => {
     } else if (ready) {
       let quote;
       try {
+        // Priced at the pickup time (the fleet's night or holiday prices).
+        const at = s.when && !s.when.now ? Number(new Date(s.when.at)) : null;
         quote = await booking.quoteOne(s.pickup, s.dropoff,
-            rideTypeFor(s.passengers), c.fleet);
+            rideTypeFor(s.passengers), c.fleet,
+            Number.isFinite(at) ? at : null);
       } catch (error) {
         console.error("Phone bot: quote", error.message);
         return backup(c, "route");
@@ -935,8 +938,9 @@ module.exports = (deps) => {
           "Choose a pickup and a destination.");
     }
     await countLookup(ref);
+    const at = data.pickupAt ? Number(new Date(data.pickupAt)) : null;
     const q = await booking.quoteOne(pickup, dropoff,
-        rideTypeFor(data.passengers), fleet);
+        rideTypeFor(data.passengers), fleet, Number.isFinite(at) ? at : null);
     return {fare: q.total, currency: q.currency,
       durationMinutes: q.durationMinutes};
   });
