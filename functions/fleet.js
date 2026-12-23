@@ -208,6 +208,29 @@ module.exports = (deps) => {
   const {HttpsError} = functions.https;
 
   /**
+   * Refuses to ring a driver now who would not hear it: offline, or their
+   * app has not sent its position for 15 minutes (closed, asleep or no
+   * signal). INSTAXI, 23 Dec 2026: a job sent by name to a driver whose
+   * app was closed went unanswered while the dashboard showed them free.
+   * @param {Object} drv Driver data.
+   */
+  function assertReachable(drv) {
+    const who = [drv.firstName, drv.lastName].filter(Boolean).join(" ") ||
+      drv.name || "That driver";
+    if (!["online", "on_ride"].includes(drv.status)) {
+      throw new HttpsError("failed-precondition",
+          `${who} is offline. Ask them to go online in the app, or send ` +
+          "the job to another driver or the whole fleet.");
+    }
+    if (positionStale(drv)) {
+      throw new HttpsError("failed-precondition",
+          `${who}'s app has not sent their position for over 15 minutes ` +
+          "(it may be closed or have no signal). Ask them to open " +
+          "TakeARoute, or send the job to another driver.");
+    }
+  }
+
+  /**
    * A dashboard call that logs why it said no, so a refused booking can be
    * looked up afterwards (INSTAXI, 23 Dec 2026: the reason was only in a
    * toast). Logs the reason and the choices made, never the customer's
@@ -3532,6 +3555,8 @@ module.exports = (deps) => {
             "approved, documents expired, membership unpaid, resting, or " +
             "the wrong vehicle).");
       }
+      // Sent now, not kept for a booked time.
+      if (!later) assertReachable(drv);
     }
 
     const raw = await phonePricing(me.fleet);
@@ -3746,20 +3771,7 @@ module.exports = (deps) => {
       // Sent now (not a booked job kept for its time): a driver who is
       // offline, or whose app has stopped reporting where they are, would
       // only be rung for nothing while the customer waits.
-      const now = !(keepTime && ride.status === "scheduled");
-      const who = [drv.firstName, drv.lastName].filter(Boolean).join(" ") ||
-        drv.name || "That driver";
-      if (now && !["online", "on_ride"].includes(drv.status)) {
-        throw new HttpsError("failed-precondition",
-            `${who} is offline. Ask them to go online in the app, or send ` +
-            "the job to another driver or the whole fleet.");
-      }
-      if (now && positionStale(drv)) {
-        throw new HttpsError("failed-precondition",
-            `${who}'s app has not sent their position for over 15 minutes ` +
-            "(it may be closed or have no signal). Ask them to open " +
-            "TakeARoute, or send the job to another driver.");
-      }
+      if (!(keepTime && ride.status === "scheduled")) assertReachable(drv);
     }
     await db.runTransaction(async (tx) => {
       const snap = await tx.get(rideRef);

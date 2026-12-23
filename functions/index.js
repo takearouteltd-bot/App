@@ -4024,7 +4024,14 @@ async function sendPush(uids, msg) {
     const tokens = snap.exists ? snap.data().tokens || [] : [];
     tokens.forEach((token) => tokenOwners.push({uid: unique[i], token}));
   });
-  if (!tokenOwners.length) return 0;
+  if (!tokenOwners.length) {
+    const m = msg.data || {};
+    if (msg.channelId === "job-ring" || OFFER_ALERTS[m.type]) {
+      console.log(`Push ${m.type || "job"} ${m.rideId || ""}: no phone ` +
+        `saved for ${unique.join(", ")}`);
+    }
+    return 0;
+  }
 
   const data = {};
   Object.entries(msg.data || {}).forEach(([k, v]) => {
@@ -4063,6 +4070,15 @@ async function sendPush(uids, msg) {
           offer ? {category: offer.category} : {})}}),
     });
     reached += res.successCount;
+    // A job ring: say whether each phone took it, so "did the driver get
+    // the offer?" can be answered (INSTAXI, 23 Dec 2026). Accepted by
+    // Apple or Google, not proof the driver saw it.
+    if (offer || msg.channelId === "job-ring") {
+      res.responses.forEach((r, j) => console.log(
+          `Push ${data.type || "job"} ${data.rideId || ""} to ` +
+          `${batch[j].uid}: ${r.success ? "sent" :
+            `failed (${(r.error && r.error.code) || "unknown"})`}`));
+    }
 
     const dead = [];
     res.responses.forEach((r, j) => {

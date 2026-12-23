@@ -121,6 +121,8 @@ r = await ride(bk.rideId);
 assert.equal(r.dispatch.mode, 'driver'); assert.equal(r.dispatch.heldReason, undefined); assert.equal(r.dispatch.returnedBy, undefined);
 // Kept for its time it may go to a driver who is offline; sent now it may not.
 await assert.rejects(O.call('redispatchFleetBooking', { rideId: bk.rideId, driverId: d1 }), /offline/);
+// A new job sent now by name to that offline driver is refused too (INSTAXI, 23 Dec 2026).
+await assert.rejects(O.call('createFleetBooking', { customer: { phone: '07700900398', name: 'Bo' }, pickup: TOWN, dropoff: DROP, rideType: 'RouteMini', driverId: d1 }), /offline/);
 assert.equal((await ride(bk.rideId)).status, 'scheduled', 'refused: left as it was');
 await adminSet(`drivers/${d1}`, { status: 'online' }, true);
 await adminSet(`drivers/${d2}`, { status: 'online' }, true);
