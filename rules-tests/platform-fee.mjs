@@ -129,12 +129,14 @@ assert.deepEqual(txs.filter((t) => t === 'platform_fee'), ['platform_fee']);
 await adminSet(`rides/${c1}`, { status: 'accepted' }, true); await adminSet(`rides/${c1}`, { status: 'completed' }, true);
 await sleep(2500); assert.ok(near(await wallet(drv), -0.25), 'completed again: still charged once');
 
-step('a National booking centre cash job pays it; a fleet\'s own phone or account job, and a cancelled job, do not');
+step('a National booking centre cash job pays it; a fleet\'s own phone or account job, a cancelled job and a £0 job do not');
 await feeOn(await done(drv, { source: 'phone', bookedVia: 'national', fleetId: 'desk' }));
 assert.equal(val((await adminGet(`platformFees/fee${n}`))?.source), 'national_desk');
 await noFee(await done(drv, { source: 'phone', fleetId: 'someFleet' }));
 await noFee(await done(drv, { paymentMethod: 'fleet' }));
 await noFee(await done(drv, {}, 'cancelled'));
+// A job that ended at £0 (a test, say) pays nothing (INSTAXI, 23 Dec 2026).
+await noFee(await done(drv, { source: 'phone', bookedVia: 'national', fleetId: 'desk', fare: { total: 0 } }));
 assert.ok(near(await wallet(drv), -0.5));
 
 step('a company driver\'s fee comes out of the fleet wallet');

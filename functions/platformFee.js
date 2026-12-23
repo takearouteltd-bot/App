@@ -64,9 +64,25 @@ function feeSettings(raw) {
 }
 
 /**
+ * What a completed job cost: its final total once worked out, else its
+ * price. Null when neither is known.
+ * @param {Object} ride Ride data.
+ * @return {?number} Pounds.
+ */
+function jobPrice(ride) {
+  const fare = (ride && ride.fare) || {};
+  const raw = fare.finalTotal !== undefined && fare.finalTotal !== null ?
+    fare.finalTotal : fare.total;
+  if (raw === undefined || raw === null || raw === "") return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
  * Whether a completed job pays the fee: it came through TakeARoute (the
- * app, or the National booking centre), was done by a driver, and was not
- * a fleet's own account job.
+ * app, or the National booking centre), was done by a driver, was not
+ * a fleet's own account job, and cost something (a job that ended at
+ * £0, such as a test, pays nothing; INSTAXI, 23 Dec 2026).
  * @param {Object} ride Ride data.
  * @return {boolean} Charge it.
  */
@@ -75,6 +91,8 @@ function feeApplies(ride) {
   if (ride.paymentMethod === "fleet" || ride.collectBy === "account") {
     return false;
   }
+  const price = jobPrice(ride);
+  if (price !== null && !(price > 0)) return false;
   return ride.source !== "phone" || ride.bookedVia === "national";
 }
 
