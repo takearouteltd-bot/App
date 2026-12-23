@@ -206,6 +206,41 @@ module.exports = (deps) => {
   const contactsLib = require("./customerContact")({functions, db});
   const {rideCustomer} = require("./customerContact");
   const {HttpsError} = functions.https;
+
+  /**
+   * A dashboard call that logs why it said no, so a refused booking can be
+   * looked up afterwards (INSTAXI, 23 Dec 2026: the reason was only in a
+   * toast). Logs the reason and the choices made, never the customer's
+   * number or addresses.
+   * @param {Function} handler (data, context) => result.
+   * @param {string} name The function's name, for the log.
+   * @return {Object} The callable.
+   */
+  function loggedCall(handler, name) {
+    return functions.https.onCall(async (data, context) => {
+      try {
+        return await handler(data, context);
+      } catch (e) {
+        if (e instanceof HttpsError) {
+          const d = data || {};
+          console.warn(`${name} refused: ${e.message}`, JSON.stringify({
+            code: e.code,
+            uid: context && context.auth ? context.auth.uid : null,
+            rideId: typeof d.rideId === "string" ? d.rideId : null,
+            rideType: typeof d.rideType === "string" ? d.rideType : null,
+            driverChosen: Boolean(d.driverId),
+            dispatchMode: typeof d.dispatchMode === "string" ?
+              d.dispatchMode : null,
+            agreedPrice: d.agreedPrice === undefined ? null : d.agreedPrice,
+            returnTrip: Boolean(d.returnTrip),
+            booked: Boolean(d.pickupAt),
+            collectBy: typeof d.collectBy === "string" ? d.collectBy : null,
+          }));
+        }
+        throw e;
+      }
+    });
+  }
   // From the modular entry point: the functions emulator's stand-in for
   // admin.firestore does not carry FieldValue or Timestamp.
   const {FieldValue, Timestamp} = require("firebase-admin/firestore");
@@ -3385,7 +3420,7 @@ module.exports = (deps) => {
 
   /* Distance, time and the fare for each vehicle class, for the booking
      form. */
-  out.quoteFleetBooking = functions.https.onCall(async (data, context) => {
+  out.quoteFleetBooking = loggedCall(async (data, context) => {
     const me = await assertFleetManager(context, false);
     const pickup = point(data && data.pickup);
     const dropoff = point(data && data.dropoff);
@@ -3417,14 +3452,14 @@ module.exports = (deps) => {
       currency: (raw.currency || "GBP").toUpperCase(),
       fares,
     };
-  });
+  }, "quoteFleetBooking");
 
   /* Books a phone job and sends it to a driver now, or at the booked
      time. */
-  out.createFleetBooking = functions.https.onCall(async (data, context) => {
+  out.createFleetBooking = loggedCall(async (data, context) => {
     const me = await assertFleetManager(context, false);
     return bookPhoneJob(me, data || {});
-  });
+  }, "createFleetBooking");
 
   /**
    * Books a phone job for a fleet. The booking form, the phone bot and the
@@ -3687,7 +3722,7 @@ module.exports = (deps) => {
      straight away instead of at its booked time. With keepTime, a booked
      job is given to another driver (or way of sending) and still goes out
      at its booked time. */
-  out.redispatchFleetBooking = functions.https.onCall(async (data, context) => {
+  out.redispatchFleetBooking = loggedCall(async (data, context) => {
     const me = await assertFleetManager(context, false);
     const rideId = text(data && data.rideId, 128);
     const driverId = text(data && data.driverId, 128) || null;
@@ -3782,7 +3817,7 @@ module.exports = (deps) => {
       }));
     });
     return {ok: true};
-  });
+  }, "redispatchFleetBooking");
 
   /**
    * The driver a booked phone job is allocated to, if any.
@@ -3939,7 +3974,7 @@ module.exports = (deps) => {
      changed route is priced again (or keeps the agreed price). A new time
      moves the release time; a job already being offered that changes where
      it goes is offered again from the start. */
-  out.editFleetBooking = functions.https.onCall(async (data, context) => {
+  out.editFleetBooking = loggedCall(async (data, context) => {
     const me = await assertFleetManager(context, false);
     const d = data || {};
     const rideRef = db.collection("rides").doc(text(d.rideId, 128) || "-");
@@ -4133,7 +4168,7 @@ module.exports = (deps) => {
     return {rideId: rideRef.id, status: update.status || ride.status,
       fare: update.fare ? update.fare.total : (ride.fare || {}).total,
       resent: resend};
-  });
+  }, "editFleetBooking");
 
   /* The office sends one of its drivers a short message. It arrives as a
      notification; the driver phones the office to answer. */
