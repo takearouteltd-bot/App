@@ -182,7 +182,8 @@ const NIGHT3 = 6.13 + 2 * 2.75;
 const HOLIDAY3 = 7.83 + 2 * 3.25;
 
 test('only the owner saves prices; each save is recorded', async () => {
-  await assert.rejects(fns.saveFleetPrices(SETTINGS, op), /Only the fleet owner/);
+  await assert.rejects(fns.saveFleetPrices(SETTINGS, op), /owner/i);
+  await assert.rejects(fns.saveFleetPrices({ ...SETTINGS, fleetId: 'f1' }, owner), /Admins only|admin/i, 'a fleet owner cannot save as an admin');
   await assert.rejects(fns.saveFleetPrices({ ...SETTINGS, fares: { ...DAY, normalFirstMile: 900 } }, owner), /enter an amount from 0 to 100/);
   const r = await fns.saveFleetPrices(SETTINGS, owner);
   assert.equal(r.saved, true);

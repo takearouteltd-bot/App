@@ -1517,6 +1517,18 @@ service cloud.firestore {
         request.resource.data.get("dispatchLeadMinutes", 20) <= 180
       );
 
+      /* Repeat bookings (school runs): made and changed through
+         saveFleetRepeat / deleteFleetRepeat; the jobs booked from each are
+         recorded in made/{date} (functions/repeatJobs.js). */
+      match /repeats/{repeatId} {
+        allow read: if isAdmin() || fleetStaffOf(fleetId);
+        allow write: if false;
+        match /made/{date} {
+          allow read: if isAdmin() || fleetStaffOf(fleetId);
+          allow write: if false;
+        }
+      }
+
       /* Every change to the fleet's prices: who, when and what
          (saveFleetPrices in functions/fleet.js, the only writer). */
       match /priceChanges/{changeId} {

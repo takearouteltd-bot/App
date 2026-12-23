@@ -270,6 +270,7 @@ module.exports = (deps) => {
   const {invoiceEmail, balanceEmail} = require("./fleetInvoiceEmail");
   const {waitThen} = require("./offerTimer");
   const tariffs = require("./fleetTariffs");
+  const repeats = require("./repeatJobs");
   const out = {};
 
   /* ------------------------------ helpers ---------------------------- */
@@ -3590,20 +3591,19 @@ module.exports = (deps) => {
     const d = data || {};
     let fleetId;
     let by;
-    const mine = context.auth ? await db.collection("fleetManagers")
-        .doc(context.auth.uid).get() : null;
-    const m = mine && mine.exists ? mine.data() : null;
-    if (m && m.isActive === true && m.fleetId) {
-      const me = await assertFleetManager(context, true);
-      fleetId = me.fleetId;
-      by = {uid: me.uid, name: m.name || m.email || "Owner", role: "owner"};
-    } else {
+    if (d.fleetId) {
+      // An admin, from the fleet's page in the admin dashboard.
       await assertAdmin(context);
       fleetId = text(d.fleetId, 128);
-      if (!fleetId) throw new HttpsError("invalid-argument", "Which fleet?");
       const a = await db.collection("admins").doc(context.auth.uid).get();
       by = {uid: context.auth.uid, name: (a.exists && (a.data().name ||
         a.data().email)) || "TakeARoute", role: "admin"};
+    } else {
+      // The fleet's owner, from their own dashboard.
+      const me = await assertFleetManager(context, true);
+      fleetId = me.fleetId;
+      by = {uid: me.uid, name: me.manager.name || me.manager.email || "Owner",
+        role: "owner"};
     }
     let clean;
     try {
@@ -5621,6 +5621,222 @@ module.exports = (deps) => {
     console.log("ownMembershipsOnPerDriverFleets", moved.length);
     return moved.length;
   }
+
+  /* REPEAT BOOKINGS (repeatJobs.js): the same trip on set days at the same
+     time and the same price, booked about a week ahead, skipping the
+     fleet's closed dates (school holidays) and bank holidays. The office
+     makes them; the server books each job, once. */
+
+  /**
+   * The repeat's jobs for the coming week, booked once each.
+   * @param {string} fleetId Fleet id.
+   * @param {Object} fleet Fleet data.
+   * @param {Object} snap The repeat's document.
+   * @param {?Set<string>} bank Bank holidays.
+   * @param {number} nowMs Now.
+   * @return {Promise<{made: number, problems: Array<string>}>} What happened.
+   */
+  async function makeRepeatJobsFor(fleetId, fleet, snap, bank, nowMs) {
+    const r = snap.data();
+    const due = repeats.jobsDue(r, fleet.closedDates || [], bank, nowMs);
+    let made = 0;
+    const problems = [];
+    for (const job of due) {
+      const claim = snap.ref.collection("made").doc(job.date);
+      try {
+        await claim.create({at: FieldValue.serverTimestamp(),
+          pickupAt: Timestamp.fromMillis(job.pickupAtMs)});
+      } catch (error) {
+        continue; // Booked before (or being booked now).
+      }
+      const me = {uid: null, fleetId, fleet, manager: {name: "Repeat booking"},
+        bookedBy: {uid: null, name: "Repeat booking", via: "repeat"}};
+      const booking = (driverId) => ({
+        customer: r.customer, pickup: r.pickup, dropoff: r.dropoff,
+        rideType: r.rideType, pickupAt: new Date(job.pickupAtMs).toISOString(),
+        leadMinutes: r.leadMinutes === null || r.leadMinutes === undefined ?
+          undefined : r.leadMinutes,
+        agreedPrice: r.price, collectBy: r.collectBy, accountId: r.accountId,
+        driverId: driverId || null, dispatchMode: driverId ? undefined :
+          "nearest",
+        notes: ["Repeat booking", r.notes].filter(Boolean).join(". "),
+      });
+      const extra = {extra: {repeat: {id: snap.id, date: job.date}}};
+      try {
+        let result;
+        try {
+          result = await bookPhoneJob(me, booking(r.driverId), extra);
+        } catch (error) {
+          // Their usual driver cannot take it (resting, documents): it goes
+          // to the nearest driver instead.
+          if (!r.driverId || error.code !== "failed-precondition") throw error;
+          result = await bookPhoneJob(me, booking(null), extra);
+        }
+        await claim.set({rideId: result.rideId}, {merge: true});
+        made++;
+      } catch (error) {
+        const message = error.message || String(error);
+        problems.push(`${job.date}: ${message}`);
+        console.warn(`Repeat ${fleetId}/${snap.id} ${job.date} not booked:`,
+            message);
+        await claim.set({problem: message}, {merge: true}).catch(() => null);
+        await snap.ref.set({lastProblem: {date: job.date, message,
+          at: FieldValue.serverTimestamp()}}, {merge: true}).catch(() => null);
+      }
+    }
+    return {made, problems};
+  }
+
+  out.saveFleetRepeat = functions.https.onCall(async (data, context) => {
+    const me = await assertFleetManager(context, false);
+    const d = data || {};
+    let clean;
+    try {
+      clean = repeats.cleanRepeat(d);
+    } catch (error) {
+      throw new HttpsError("invalid-argument", error.message);
+    }
+    const phone = toE164(d.customer && d.customer.phone);
+    if (!phone) {
+      throw new HttpsError("invalid-argument",
+          "Enter the customer's phone number.");
+    }
+    const pickup = point(d.pickup);
+    const dropoff = point(d.dropoff);
+    if (!pickup || !dropoff) {
+      throw new HttpsError("invalid-argument",
+          "Choose a pickup and a drop-off.");
+    }
+    const rideType = RIDE_TYPES[d.rideType] ? d.rideType : "RouteMini";
+    let accountId = null;
+    if (clean.collectBy === "account") {
+      accountId = text(d.accountId, 128);
+      const acc = accountId ? await fleetDoc(me.fleetId).collection("accounts")
+          .doc(accountId).get() : null;
+      if (!acc || !acc.exists || acc.data().active === false) {
+        throw new HttpsError("invalid-argument",
+            "Choose which account these jobs go on.");
+      }
+    }
+    const driverId = text(d.driverId, 128) || null;
+    if (driverId) {
+      const drv = await db.collection("drivers").doc(driverId).get();
+      if (!drv.exists || drv.data().fleetId !== me.fleetId) {
+        throw new HttpsError("invalid-argument",
+            "That driver is not in your fleet.");
+      }
+    }
+    const col = fleetDoc(me.fleetId).collection("repeats");
+    const repeatId = text(d.repeatId, 128);
+    const old = repeatId ? await col.doc(repeatId).get() : null;
+    if (repeatId && (!old || !old.exists)) {
+      throw new HttpsError("not-found", "That repeat booking was deleted.");
+    }
+    if (!repeatId) {
+      const all = await col.get();
+      if (all.size >= repeats.MAX_REPEATS) {
+        throw new HttpsError("resource-exhausted",
+            `Up to ${repeats.MAX_REPEATS} repeat bookings.`);
+      }
+    }
+    // The price is set now and never goes up by itself. Left empty, it is
+    // priced as the first job would be.
+    let price = d.price === "" || d.price === null || d.price === undefined ?
+      null : Number(d.price);
+    if (price !== null && (!(price > 0) || price > 10000)) {
+      throw new HttpsError("invalid-argument",
+          "Enter a price above zero, or leave it empty.");
+    }
+    if (price === null) {
+      const q = await quoteOne(pickup, dropoff, rideType, me.fleet,
+          repeats.ukMs(clean.startDate, clean.time));
+      price = q.total;
+    }
+    const ref = repeatId ? col.doc(repeatId) : col.doc();
+    const ts = FieldValue.serverTimestamp();
+    const priceChanged = !old || Number(old.data().price) !== price;
+    await ref.set(Object.assign({}, clean, {
+      customer: {phone, name: text(d.customer && d.customer.name, 80)},
+      pickup, dropoff, rideType, accountId, driverId,
+      price: Math.round(price * 100) / 100,
+      updatedAt: ts,
+      updatedBy: {uid: me.uid, name: me.manager.name || me.manager.email || ""},
+    }, priceChanged ? {priceSetAt: ts} : {}, old ? {} : {
+      createdAt: ts,
+      createdBy: {uid: me.uid, name: me.manager.name || me.manager.email || ""},
+      lastProblem: null,
+    }), {merge: true});
+    // So the hourly run only looks at fleets that have repeats.
+    if (!old) {
+      await fleetDoc(me.fleetId).set({repeatCount: FieldValue.increment(1)},
+          {merge: true});
+    }
+    // The coming week's jobs straight away (a run starting tomorrow).
+    const bank = await bankHolidays();
+    const snap = await ref.get();
+    const fleetNow = (await fleetDoc(me.fleetId).get()).data();
+    const res = await makeRepeatJobsFor(me.fleetId, fleetNow, snap, bank,
+        Date.now());
+    return {repeatId: ref.id, price: snap.data().price, made: res.made,
+      problems: res.problems,
+      next: repeats.nextDates(snap.data(), fleetNow.closedDates || [], bank,
+          Date.now(), 5)};
+  });
+
+  /* Deleted: no new jobs. Jobs already booked stay, to be cancelled one by
+     one if they are not wanted. */
+  out.deleteFleetRepeat = functions.https.onCall(async (data, context) => {
+    const me = await assertFleetManager(context, false);
+    const repeatId = text(data && data.repeatId, 128);
+    const ref = fleetDoc(me.fleetId).collection("repeats").doc(repeatId || "-");
+    const snap = await ref.get();
+    if (!repeatId || !snap.exists) return {deleted: false};
+    const made = await ref.collection("made").get();
+    const batch = db.batch();
+    made.docs.forEach((m) => batch.delete(m.ref));
+    batch.delete(ref);
+    await batch.commit();
+    await fleetDoc(me.fleetId).set({repeatCount: FieldValue.increment(-1)},
+        {merge: true});
+    return {deleted: true};
+  });
+
+  /* The fleet's closed dates (school holidays): repeat bookings skip them. */
+  out.saveFleetClosedDates = functions.https.onCall(async (data, context) => {
+    const me = await assertFleetManager(context, false);
+    let closedDates;
+    try {
+      closedDates = repeats.cleanClosed(data && data.closedDates);
+    } catch (error) {
+      throw new HttpsError("invalid-argument", error.message);
+    }
+    await fleetDoc(me.fleetId).set({closedDates,
+      updatedAt: FieldValue.serverTimestamp()}, {merge: true});
+    return {saved: closedDates.length};
+  });
+
+  /* Every hour: the coming week's repeat jobs for every fleet with repeats. */
+  out.makeRepeatJobs = functions.runWith({timeoutSeconds: 300}).pubsub
+      .schedule("every 60 minutes").timeZone("Europe/London")
+      .onRun(async () => {
+        const fleets = await db.collection("fleets")
+            .where("repeatCount", ">", 0).get();
+        if (fleets.empty) return null;
+        const bank = await bankHolidays();
+        const now = Date.now();
+        let made = 0;
+        for (const f of fleets.docs) {
+          const fleet = f.data();
+          if (fleet.status && fleet.status !== "active") continue;
+          const list = await f.ref.collection("repeats")
+              .where("active", "==", true).get();
+          for (const r of list.docs) {
+            made += (await makeRepeatJobsFor(f.id, fleet, r, bank, now)).made;
+          }
+        }
+        if (made) console.log("makeRepeatJobs booked", made);
+        return null;
+      });
 
   out.billFleets = functions.runWith({secrets: STRIPE_SECRETS}).pubsub
       .schedule("every day 06:30").timeZone("Europe/London")

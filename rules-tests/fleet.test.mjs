@@ -34,6 +34,8 @@ beforeEach(async () => {
     await setDoc(doc(db, 'fleets/f2'), { name: 'B Cars', joinCode: 'XYZ789' });
     await setDoc(doc(db, 'fleets/f1/customers/+447700900000'), { name: 'Ann', phone: '+447700900000', bookings: 1 });
     await setDoc(doc(db, 'fleets/f1/priceChanges/c1'), { by: { role: 'owner' }, changes: [], count: 0 });
+    await setDoc(doc(db, 'fleets/f1/repeats/r1'), { time: '08:15', weekdays: [1], price: 10, active: true });
+    await setDoc(doc(db, 'fleets/f1/repeats/r1/made/2027-01-04'), { rideId: 'x' });
     await setDoc(doc(db, 'fleets/f1/blockedNumbers/+447700900999'), { phone: '+447700900999', reason: 'x' });
     await setDoc(doc(db, 'fleetWallets/f1'), { availableBalance: 10 });
     await setDoc(doc(db, 'fleetWallets/f1/transactions/t1'), { amount: 10 });
@@ -1032,4 +1034,15 @@ test('fleet prices: no direct writes; the change record is read-only', async () 
   await assertSucceeds(getDoc(doc(as('op1'), 'fleets/f1/priceChanges/c1')));
   await assertFails(getDoc(doc(as('own2'), 'fleets/f1/priceChanges/c1')));
   await assertFails(setDoc(doc(as('own1'), 'fleets/f1/priceChanges/c2'), { changes: [] }));
+});
+
+// Repeat bookings and closed dates only through the server's functions.
+test('repeat bookings: staff read them, nobody writes them directly', async () => {
+  await assertSucceeds(getDoc(doc(as('op1'), 'fleets/f1/repeats/r1')));
+  await assertSucceeds(getDoc(doc(as('op1'), 'fleets/f1/repeats/r1/made/2027-01-04')));
+  await assertFails(getDoc(doc(as('own2'), 'fleets/f1/repeats/r1')));
+  await assertFails(updateDoc(doc(as('own1'), 'fleets/f1/repeats/r1'), { price: 1 }));
+  await assertFails(setDoc(doc(as('op1'), 'fleets/f1/repeats/r2'), { time: '08:15' }));
+  await assertFails(setDoc(doc(as('op1'), 'fleets/f1/repeats/r1/made/2027-01-05'), { rideId: 'y' }));
+  await assertFails(updateDoc(doc(as('own1'), 'fleets/f1'), { closedDates: [] }));
 });
