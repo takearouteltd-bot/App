@@ -97,6 +97,7 @@
    dispatch.missed.
 ====================================== */
 
+const {isDeepStrictEqual} = require("util");
 const {feeBlocked} = require("./platformFee");
 const {returnSettings, turnPoint, withReturn, endAddress, asPhone,
   SAME_PLACE_KM} = require("./returnTrip");
@@ -587,8 +588,10 @@ module.exports = (deps) => {
      (fleets/{id}.ownFares true, fleets/{id}.fares: the same price fields
      as config/app fares, every class, mile 1 to 10 and after). They price
      that fleet's phone bookings: the booking form, the phone bot, the
-     booking link and changes to those jobs. App bookings, and every fleet
-     without its own prices, use TakeARoute's prices (config/app). */
+     booking link and changes to those jobs. They also price app bookings,
+     and the national desk's, picked up in the area an admin drew for the
+     fleet (M&S, 24 Dec 2026; "PRICES BY AREA" below). Everything else uses
+     TakeARoute's prices (config/app). */
   const FLEET_PRICE_FIELD = new RegExp(
       "^(normal|priority|urgent|xl|executive|wheelchair)" +
       "(FirstMile|PerMile|PerStop|Mile([2-9]|10))$|^minimumFare$");
@@ -663,27 +666,153 @@ module.exports = (deps) => {
     return set;
   }
 
+  /* PRICES BY AREA (M&S, 24 Dec 2026: "Admin draws area"; fleets "set what
+     they want but we should be able to view from admin what they are
+     charging ... enable or disable their prices or reset to national").
+     config/pricing holds the areas whose prices are in use, with those
+     prices, and the bank holidays: the passenger app reads it to show the
+     price, and the booking check reads the same document, so the two agree.
+     Kept by the server only: rebuilt when a fleet's prices, area or status
+     change, and once a day for the bank holidays. */
+  const pricingRef = () => db.collection("config").doc("pricing");
+
+  /**
+   * The areas in use, as the app sees them.
+   * @return {Promise<Array<Object>>} fleetTariffs.publicArea entries.
+   */
+  async function priceAreas() {
+    const snap = await pricingRef().get();
+    const areas = snap.exists ? snap.data().areas : null;
+    return Array.isArray(areas) ? areas : [];
+  }
+
+  /**
+   * Writes config/pricing again from the fleets, if anything differs.
+   * @return {Promise<void>}
+   */
+  async function rebuildPricing() {
+    const dates = [...await bankHolidays()].sort();
+    await db.runTransaction(async (tx) => {
+      const kept = await tx.get(pricingRef());
+      const fleets = await tx.get(db.collection("fleets")
+          .where("priceArea.radiusKm", ">", 0));
+      const areas = fleets.docs
+          .map((f) => tariffs.publicArea(f.id, f.data())).filter(Boolean)
+          .sort((x, y) => x.id < y.id ? -1 : 1);
+      const old = kept.exists ? kept.data() : {};
+      if (kept.exists && isDeepStrictEqual(old.areas, areas) &&
+          isDeepStrictEqual(old.bankHolidays, dates)) return;
+      tx.set(pricingRef(), {areas, bankHolidays: dates,
+        updatedAt: FieldValue.serverTimestamp()});
+    });
+  }
+
+  out.syncPriceAreas = functions.firestore.document("fleets/{fleetId}")
+      .onWrite(async (change, context) => {
+        const of = (snap) => tariffs.publicArea(context.params.fleetId,
+            snap.exists ? snap.data() : null);
+        if (isDeepStrictEqual(of(change.before), of(change.after))) return null;
+        await rebuildPricing();
+        return null;
+      });
+
+  out.refreshPriceAreas = functions.pubsub.schedule("every day 03:10")
+      .timeZone("Europe/London").onRun(async () => {
+        await rebuildPricing();
+        return null;
+      });
+
+  /**
+   * The settings with one price list in place: a fleet's, an area's or
+   * TakeARoute's (fleetTariffs.nationalList).
+   * @param {Object} raw config/app data.
+   * @param {Object} source Whose prices.
+   * @param {number} atMs Pickup time.
+   * @return {Promise<Object>} Raw config for fareFor, plus tariff.
+   */
+  async function pricesAt(raw, source, atMs) {
+    const holidays = tariffs.needsBankHolidays(source) ?
+      await bankHolidays() : null;
+    const tariff = tariffs.tariffAt(source, atMs, holidays);
+    return Object.assign({}, withFleetPrices(raw, source, tariff), {tariff});
+  }
+
   /**
    * The prices for a fleet's phone booking at its pickup time: the fleet's
-   * Day, Night or Holiday prices (fleetTariffs.js), or TakeARoute's.
+   * Day, Night or Holiday prices (fleetTariffs.js), or TakeARoute's. The
+   * national desk uses the prices of the area the pickup is in.
    * @param {Object|string} fleet Fleet data, or its id.
    * @param {?number=} atMs Pickup time; now when left out.
+   * @param {?Object=} pickup Pickup point.
    * @return {Promise<Object>} Raw config for fareFor, plus tariff ("day",
    *   "night" or "holiday") and fleetData (for its fixed prices).
    */
-  async function phonePricing(fleet, atMs) {
+  async function phonePricing(fleet, atMs, pickup) {
     let data = fleet;
     if (typeof fleet === "string") {
       const snap = await db.collection("fleets").doc(fleet).get()
           .catch(() => null);
       data = snap && snap.exists ? snap.data() : null;
     }
+    data = tariffs.inUse(data);
     const at = Number.isFinite(atMs) ? atMs : Date.now();
-    const holidays = tariffs.needsBankHolidays(data) ?
-      await bankHolidays() : null;
-    const tariff = tariffs.tariffAt(data, at, holidays);
-    return Object.assign(withFleetPrices(await rawConfig(), data, tariff),
-        {tariff, fleetData: data || null});
+    const raw = await rawConfig();
+    let source = tariffs.hasOwnPrices(data) ? data : null;
+    if (!source && isNationalDesk(data) && pickup) {
+      source = tariffs.areaFor(await priceAreas(), pickup);
+    }
+    return Object.assign(
+        await pricesAt(raw, source || tariffs.nationalList(raw), at),
+        {fleetData: data || null});
+  }
+
+  // The price list may change between the passenger seeing the price and the
+  // booking arriving, and their clock may be a little fast.
+  const SEEN_BEFORE_MS = 10 * 60 * 1000;
+  const CLOCK_AHEAD_MS = 2 * 60 * 1000;
+
+  /**
+   * The prices for a passenger app booking: those of the area the pickup is
+   * in, else TakeARoute's; Day, Night or Holiday by the pickup time.
+   * App builds from before this write no fare.tariff and always show
+   * TakeARoute's Day prices: they are checked against those, rather than
+   * having their bookings refused, until config/app pricing.oldAreaApps is
+   * set to 0 (once every live app knows the areas).
+   * @param {Object} raw config/app data.
+   * @param {Object} ride Ride data.
+   * @return {Promise<Object>} Raw config for fareFor, plus tariff and
+   *   priceArea (the fleet whose area it is, or null).
+   */
+  async function appPricing(raw, ride) {
+    const said = ride.fare && ride.fare.tariff;
+    const strict = Boolean(raw.pricing && raw.pricing.oldAreaApps === 0);
+    if (typeof said !== "string" && !strict) {
+      return Object.assign({}, raw, {tariff: "day", priceArea: null});
+    }
+    const area = tariffs.areaFor(await priceAreas(), ride.pickupLocation);
+    const source = area || tariffs.nationalList(raw);
+    const booked = toMillis(ride.pickupAt);
+    const now = Date.now();
+    const times = booked ? [booked] :
+      [now, now - SEEN_BEFORE_MS, now + CLOCK_AHEAD_MS];
+    const lists = await Promise.all(times.map((t) => pricesAt(raw, source, t)));
+    return Object.assign(lists.find((l) => l.tariff === said) || lists[0],
+        {priceArea: area ? area.id : null});
+  }
+
+  /**
+   * The prices an app ride was booked at (priceCheck, written by
+   * checkAppFare), for a change of destination or an extended trip.
+   * @param {Object} ride Ride data.
+   * @return {Promise<Object>} Raw config for fareFor.
+   */
+  async function bookedPricing(ride) {
+    const raw = await rawConfig();
+    const was = ride.priceCheck || {};
+    const area = was.priceArea ?
+      (await priceAreas()).find((a) => a.id === was.priceArea) : null;
+    return withFleetPrices(raw, area || tariffs.nationalList(raw),
+        tariffs.LISTS[was.tariff] ? was.tariff : "day");
   }
 
   /**
@@ -730,7 +859,7 @@ module.exports = (deps) => {
    */
   async function priceAppRide(ride) {
     const stops = Array.isArray(ride.stops) ? ride.stops : [];
-    const raw = await rawConfig();
+    const raw = await appPricing(await rawConfig(), ride);
     let source = "routes";
     const way = async (from, to, via) => {
       try {
@@ -778,6 +907,8 @@ module.exports = (deps) => {
     deps.shared.fareFor = fareFor;
     deps.shared.rawConfig = rawConfig;
     deps.shared.phonePricing = phonePricing;
+    deps.shared.bookedPricing = bookedPricing;
+    deps.shared.rebuildPricing = rebuildPricing;
   }
 
   /**
@@ -3553,7 +3684,7 @@ module.exports = (deps) => {
       null;
     const [{route, fareOn}, raw] = await Promise.all([
       phoneRoute(pickup, dropoff, stops, isReturn),
-      phonePricing(me.fleet, Number.isFinite(atMs) ? atMs : null)]);
+      phonePricing(me.fleet, Number.isFinite(atMs) ? atMs : null, pickup)]);
     const fares = {};
     // The way back's part of each price, for the operator to read out.
     const backs = {};
@@ -3611,31 +3742,201 @@ module.exports = (deps) => {
     } catch (error) {
       throw new HttpsError("invalid-argument", error.message);
     }
+    const done = await changeFleetPrices(fleetId, by, () => clean);
+    if (done.changes && by.role === "owner") {
+      await flagHighPrices(fleetId, done).catch((error) =>
+        console.error("High price check failed", fleetId, error));
+    }
+    return {saved: done.changes > 0, changes: done.changes};
+  });
+
+  /**
+   * Changes a fleet's price settings, records what changed, and puts the
+   * app's copy (config/pricing) right.
+   * @param {string} fleetId Fleet.
+   * @param {Object} by {uid, name, role}.
+   * @param {Function} patchFor async (old fleet data, tx) => fields to set.
+   *   It may read with tx, and throw to refuse.
+   * @return {Promise<Object>} {changes, changeId, before, after}
+   */
+  async function changeFleetPrices(fleetId, by, patchFor) {
     const ref = db.collection("fleets").doc(fleetId);
-    const changes = await db.runTransaction(async (tx) => {
+    const done = await db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) {
         throw new HttpsError("not-found", "This fleet no longer exists.");
       }
       const old = snap.data();
+      const patch = await patchFor(old, tx);
       const before = {};
-      Object.keys(clean).forEach((k) => {
+      Object.keys(patch).forEach((k) => {
         before[k] = old[k] === undefined ? null : old[k];
       });
-      const diff = tariffs.priceChanges(before, clean);
-      if (!diff.length) return diff;
-      tx.update(ref, Object.assign({}, clean, {
+      const after = Object.assign({}, old, patch);
+      const diff = tariffs.priceChanges(before, patch);
+      if (!diff.length) return {changes: 0, before: old, after};
+      tx.update(ref, Object.assign({}, patch, {
         pricesUpdatedAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       }));
-      tx.set(ref.collection("priceChanges").doc(), {
+      const record = ref.collection("priceChanges").doc();
+      tx.set(record, {
         at: FieldValue.serverTimestamp(), by, changes: diff,
         count: diff.length,
       });
-      return diff;
+      return {changes: diff.length, changeId: record.id, before: old, after};
     });
-    return {saved: changes.length > 0, changes: changes.length};
+    // The trigger does this too; done here so it is live when the screen
+    // says so.
+    if (done.changes) {
+      await rebuildPricing().catch((error) =>
+        console.error("Price areas not rebuilt", fleetId, error));
+    }
+    return done;
+  }
+
+  /* TakeARoute sets no maximum on fleets' prices, but is told when a fleet
+     raises its own to this many times TakeARoute's or more. The dashboard
+     marks the same ones (HIGH_TIMES in FleetPricesOverview.jsx). */
+  const HIGH_TIMES = 1.5;
+  const HIGH_MILES = [5, 20];
+
+  /**
+   * How far above TakeARoute's a fleet's prices go, at worst.
+   * @param {Object} raw config/app data.
+   * @param {Object} fleet Fleet data.
+   * @return {?Object} {times, theirs, ours, miles, type, list}, or null when
+   *   it has no prices in use.
+   */
+  function highestGap(raw, fleet) {
+    const f = tariffs.inUse(fleet);
+    if (!tariffs.hasOwnPrices(f)) return null;
+    const ours = tariffs.nationalList(raw);
+    const on = (s, list) => list === "day" ||
+      Boolean(s.tariffs && s.tariffs[list] && s.tariffs[list].on === true);
+    let worst = null;
+    Object.keys(tariffs.LISTS).filter((l) => on(f, l)).forEach((list) => {
+      const a = withFleetPrices(raw, f, list);
+      const b = withFleetPrices(raw, ours, on(ours, list) ? list : "day");
+      BOOKABLE_TYPES.forEach((type) => HIGH_MILES.forEach((miles) => {
+        const trip = {distanceKm: miles / 0.621371, durationMinutes: 0,
+          stops: 0};
+        const theirs = fareFor(a, trip, type).total;
+        const national = fareFor(b, trip, type).total;
+        const times = national > 0 ? theirs / national : 0;
+        if (!worst || times > worst.times) {
+          worst = {times, theirs, ours: national, miles, type, list};
+        }
+      }));
+    });
+    return worst;
+  }
+
+  /**
+   * Tells the admins (Payments > Alerts) when a fleet has just put its
+   * prices well above TakeARoute's, or further above than they were.
+   * @param {string} fleetId Fleet.
+   * @param {Object} done From changeFleetPrices.
+   * @return {Promise<void>}
+   */
+  async function flagHighPrices(fleetId, done) {
+    const raw = await rawConfig();
+    const now = highestGap(raw, done.after);
+    if (!now || now.times < HIGH_TIMES) return;
+    const was = highestGap(raw, done.before);
+    if (was && now.times <= was.times + 0.01) return;
+    const label = {day: "Day", night: "Night", holiday: "Holiday"}[now.list];
+    const cls = RIDE_TYPES[now.type];
+    const sum = (n) => `${raw.currency || "GBP"} ${n.toFixed(2)}`;
+    await paymentAlerts.raise("fleet_prices_high",
+        `${fleetId}_${done.changeId}`, {
+          title: `${done.after.name || "A fleet"}'s prices are well above ` +
+            "TakeARoute's",
+          detail: `${label} prices, ${cls}, ${now.miles} miles: ` +
+            `${sum(now.theirs)} against ${sum(now.ours)}. You can switch ` +
+            "their prices off or reset them on the fleet's page.",
+          fleetId,
+        });
+  }
+
+  /* What only TakeARoute sets on a fleet's prices: its area, whether they
+     are used, and starting again from TakeARoute's. */
+  out.adminSetFleetPricing = functions.https.onCall(async (data, context) => {
+    await assertAdmin(context);
+    const d = data || {};
+    const fleetId = text(d.fleetId, 128);
+    if (!fleetId) throw new HttpsError("invalid-argument", "Which fleet?");
+    const a = await db.collection("admins").doc(context.auth.uid).get();
+    const by = {uid: context.auth.uid, name: (a.exists && (a.data().name ||
+      a.data().email)) || "TakeARoute", role: "admin"};
+    let area;
+    try {
+      area = d.area ? tariffs.cleanArea(d.area) : null;
+    } catch (error) {
+      throw new HttpsError("invalid-argument", error.message);
+    }
+    const done = await changeFleetPrices(fleetId, by, async (old, tx) => {
+      const patch = {};
+      if (d.reset === true) {
+        Object.assign(patch, tariffs.cleanPrices({}));
+      }
+      if (typeof d.pricesOff === "boolean") patch.pricesOff = d.pricesOff;
+      if (d.area !== undefined) {
+        patch.priceArea = area;
+        if (area) {
+          const others = await tx.get(db.collection("fleets")
+              .where("priceArea.radiusKm", ">", 0));
+          const hit = others.docs.find((o) => o.id !== fleetId &&
+            !o.data().closedAt &&
+            tariffs.areasOverlap(area, o.data().priceArea));
+          if (hit) {
+            throw new HttpsError("failed-precondition", "This area overlaps " +
+              `${hit.data().name || "another fleet"}'s. Make it smaller or ` +
+              "move it: only one fleet can set the prices in a place.");
+          }
+        }
+      }
+      return patch;
+    });
+    return {saved: done.changes > 0};
   });
+
+  /* TakeARoute's own night and holiday prices (config/app). Its Day prices
+     are on the Fares page, as before. */
+  out.adminSaveNationalPrices = functions.https.onCall(
+      async (data, context) => {
+        await assertAdmin(context);
+        const d = data || {};
+        let clean;
+        try {
+          clean = tariffs.cleanPrices({nightFares: d.nightFares,
+            holidayFares: d.holidayFares, tariffs: d.tariffs,
+            ownFares: true, fares: fullDay()});
+        } catch (error) {
+          throw new HttpsError("invalid-argument", error.message);
+        }
+        // Whole lists, not merged: a price taken out goes back to Day's.
+        await db.collection("config").doc("app").update({
+          nightFares: clean.nightFares, holidayFares: clean.holidayFares,
+          tariffs: clean.tariffs, updatedAt: FieldValue.serverTimestamp(),
+          updatedBy: (context.auth.token && context.auth.token.email) || null,
+        });
+        return {saved: true};
+      });
+
+  /**
+   * A Day list with every price cleanPrices asks for: only the night and
+   * holiday lists are being saved, so their checks are what is wanted.
+   * @return {Object} Price fields.
+   */
+  function fullDay() {
+    const out = {};
+    tariffs.CLASSES.forEach((c) => {
+      out[`${c}FirstMile`] = 0;
+      out[`${c}PerMile`] = 0;
+    });
+    return out;
+  }
 
   /* Books a phone job and sends it to a driver now, or at the booked
      time. */
@@ -3719,7 +4020,7 @@ module.exports = (deps) => {
       if (!later) assertReachable(drv);
     }
 
-    const raw = await phonePricing(me.fleet, pickupAtMs);
+    const raw = await phonePricing(me.fleet, pickupAtMs, pickup);
     if (returnTrip) assertReturnsOn(raw);
     const [{route, fareOn}, cfg] = await Promise.all([
       phoneRoute(pickup, goingTo, via, returnTrip), loadAppConfig()]);
@@ -3877,7 +4178,7 @@ module.exports = (deps) => {
    */
   async function quoteOne(pickup, dropoff, rideType, fleet, atMs) {
     const [route, raw] = await Promise.all([
-      routeFor(pickup, dropoff, []), phonePricing(fleet, atMs)]);
+      routeFor(pickup, dropoff, []), phonePricing(fleet, atMs, pickup)]);
     const fare = withFixedPrice(fareFor(raw, route, rideType), raw, pickup,
         dropoff, rideType, true);
     return {distanceKm: Number(route.distanceKm.toFixed(2)),
@@ -3897,7 +4198,8 @@ module.exports = (deps) => {
    */
   async function quoteTypes(pickup, dropoff, stops, types, fleet, atMs) {
     const [route, raw] = await Promise.all([
-      routeFor(pickup, dropoff, stops || []), phonePricing(fleet, atMs)]);
+      routeFor(pickup, dropoff, stops || []),
+      phonePricing(fleet, atMs, pickup)]);
     const fares = {};
     let currency = "GBP";
     types.forEach((t) => {
@@ -4231,9 +4533,9 @@ module.exports = (deps) => {
     const atMs = Number.isFinite(newAt) ? newAt : null;
     let priced = null;
     if (moved || rideType !== ride.rideType || priceGiven) {
-      priced = await phonePricing(ride.fleetId, atMs);
+      priced = await phonePricing(ride.fleetId, atMs, pickup);
     } else if (newAt !== oldAt) {
-      const p = await phonePricing(ride.fleetId, atMs);
+      const p = await phonePricing(ride.fleetId, atMs, pickup);
       if (p.tariff !== ((ride.fare && ride.fare.tariff) || "day")) priced = p;
     }
     if (priced) {

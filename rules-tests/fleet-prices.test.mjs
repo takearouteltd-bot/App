@@ -102,6 +102,7 @@ test('saving: every value checked, and a message that says what to fix', () => {
   assert.throws(() => T.cleanPrices({ ...SETTINGS, waiting: { on: true, freeMinutes: 5, ratePerMinute: 30, maxCharge: 10 } }), /price a minute/);
   assert.throws(() => T.cleanPrices({ ...SETTINGS, fixedRoutes: [{ ...SETTINGS.fixedRoutes[0], prices: {} }] }), /at least one car type/);
   assert.throws(() => T.cleanPrices({ ...SETTINGS, fixedRoutes: [{ ...SETTINGS.fixedRoutes[0], to: {} }] }), /to: choose a place/);
+  assert.throws(() => T.cleanPrices({ ...SETTINGS, fixedRoutes: [{ ...SETTINGS.fixedRoutes[0], from: null }] }), /from: choose a place/);
   const off = T.cleanPrices({ ownFares: false, fares: {} });
   assert.equal(off.ownFares, false); assert.equal(off.tariffs.night.on, false); assert.deepEqual(off.fixedRoutes, []);
 });
@@ -128,7 +129,7 @@ const structuredCloneish = (o) => Object.fromEntries(Object.entries(o).map(([k, 
 let ids = 0;
 const snapOf = (path) => ({ id: path.split('/').pop(), exists: store.has(path), data: () => store.get(path), ref: docRef(path) });
 const docRef = (path) => ({ path, id: path.split('/').pop(), get: async () => snapOf(path),
-  set: async (d, o) => put(path, d, o && o.merge), update: async (d) => put(path, d, 'update'), collection: (c) => colRef(`${path}/${c}`) });
+  set: async (d, o) => put(path, d, o && o.merge), update: async (d) => put(path, d, 'update'), create: async (d) => put(path, d), collection: (c) => colRef(`${path}/${c}`) });
 const colRef = (path) => ({ doc: (id) => docRef(`${path}/${id || `auto${++ids}`}`), ...query(path, []) });
 const query = (path, wheres) => ({ where: (f, op, v) => query(path, [...wheres, [f, op, v]]), orderBy: () => query(path, wheres), limit: () => query(path, wheres),
   get: async () => {

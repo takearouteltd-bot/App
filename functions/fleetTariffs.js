@@ -27,6 +27,16 @@
                    two areas (an airport run), per class; a class with no
                    price is priced by the mile
 
+   Set by a TakeARoute admin only (adminSetFleetPricing, fleet.js; M&S,
+   24 Dec 2026):
+     priceArea     {center: {latitude, longitude, address}, radiusKm}: app
+                   bookings picked up in it cost the fleet's prices. No two
+                   fleets' areas overlap.
+     pricesOff     true: the fleet's prices, fixed prices and waiting charge
+                   are kept but not used; TakeARoute's apply (inUse below)
+   TakeARoute's own night and holiday prices are nightFares, holidayFares
+   and tariffs on config/app, in the same form (nationalList below).
+
    Night and holiday prices need the fleet's own prices (ownFares). A
    fixed price and the waiting charge work either way. Times are UK time.
    Plain functions with no Firebase, so they can be tested alone
@@ -209,7 +219,101 @@ function fixedRouteFor(fleet, pickup, dropoff, cls) {
   return null;
 }
 
+/* ----------------------------------------------------- areas */
+
+const MIN_AREA_KM = 0.8;
+const MAX_AREA_KM = 100;
+
+/**
+ * The fleet as pricing should see it: with its prices switched off by
+ * TakeARoute, it has none of its own.
+ * @param {?Object} fleet Fleet data.
+ * @return {?Object} Fleet data.
+ */
+function inUse(fleet) {
+  if (!fleet || fleet.pricesOff !== true) return fleet;
+  return Object.assign({}, fleet,
+      {ownFares: false, waiting: {on: false}, fixedRoutes: []});
+}
+
+/**
+ * Whether a fleet has prices of its own to use.
+ * @param {?Object} fleet Fleet data (from inUse).
+ * @return {boolean} It has.
+ */
+function hasOwnPrices(fleet) {
+  return Boolean(fleet && fleet.ownFares === true && fleet.fares &&
+    typeof fleet.fares === "object");
+}
+
+/**
+ * TakeARoute's own prices in the form of a fleet's, so the same rules pick
+ * Day, Night or Holiday.
+ * @param {Object} raw config/app data.
+ * @return {Object} {ownFares, fares, nightFares, holidayFares, tariffs}
+ */
+function nationalList(raw) {
+  const r = raw || {};
+  return {ownFares: true, fares: r.fares || {}, nightFares: r.nightFares || {},
+    holidayFares: r.holidayFares || {}, tariffs: r.tariffs || {}};
+}
+
+/**
+ * What the passenger app needs of a fleet's area, or null when app bookings
+ * there are at TakeARoute's prices (no area, no own prices, switched off,
+ * paused or closed). Every signed-in user can read it: prices only.
+ * @param {string} id Fleet id.
+ * @param {?Object} fleet Fleet data.
+ * @return {?Object} The area with its prices.
+ */
+function publicArea(id, fleet) {
+  const f = inUse(fleet);
+  const a = f && f.priceArea;
+  if (!a || !a.center || !(Number(a.radiusKm) > 0) || !hasOwnPrices(f) ||
+      f.closedAt || f.status === "suspended") return null;
+  return {id, center: {latitude: a.center.latitude,
+    longitude: a.center.longitude}, radiusKm: Number(a.radiusKm),
+  ownFares: true, fares: f.fares, nightFares: f.nightFares || {},
+  holidayFares: f.holidayFares || {}, tariffs: f.tariffs || {}};
+}
+
+/**
+ * The area a pickup is in.
+ * @param {Array<Object>} areas From publicArea.
+ * @param {Object} pickup {latitude, longitude}.
+ * @return {?Object} The area, or null.
+ */
+function areaFor(areas, pickup) {
+  return (Array.isArray(areas) ? areas : []).find((a) => a && a.center &&
+    milesBetween(pickup, a.center) * 1.609344 <= Number(a.radiusKm)) || null;
+}
+
+/**
+ * Whether two areas overlap.
+ * @param {Object} a {center, radiusKm}.
+ * @param {Object} b {center, radiusKm}.
+ * @return {boolean} They do.
+ */
+function areasOverlap(a, b) {
+  return milesBetween(a.center, b.center) * 1.609344 <
+    Number(a.radiusKm) + Number(b.radiusKm);
+}
+
 /* -------------------------------------------------------- checking */
+
+/**
+ * An area from the admin's form, checked.
+ * @param {*} a Raw.
+ * @return {Object} {center, radiusKm}
+ */
+function cleanArea(a) {
+  const km = Number(a && a.radiusKm);
+  if (!Number.isFinite(km) || km < MIN_AREA_KM || km > MAX_AREA_KM) {
+    throw new Error("Area: choose a radius from 0.5 to 62 miles.");
+  }
+  return {center: cleanPlace(a.center, "Area centre"),
+    radiusKm: Math.round(km * 100) / 100};
+}
 
 /**
  * A money amount from the form, or throws.
@@ -288,8 +392,9 @@ function cleanList(raw, list, full) {
  * @return {Object} Clean place.
  */
 function cleanPlace(p, what) {
-  const lat = Number(p && p.latitude);
-  const lng = Number(p && p.longitude);
+  // No place is refused, never read as 0, 0 (Number(null) is 0).
+  const lat = p ? Number(p.latitude) : NaN;
+  const lng = p ? Number(p.longitude) : NaN;
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 ||
       Math.abs(lng) > 180) {
     throw new Error(`${what}: choose a place from the suggestions.`);
@@ -432,4 +537,5 @@ function priceChanges(before, after) {
 
 module.exports = {CLASSES, PRICE_FIELD, LISTS, BANK_HOLIDAYS_FALLBACK,
   ukParts, inWindow, tariffAt, needsBankHolidays, listPrices, waitingFor,
-  milesBetween, fixedRouteFor, cleanPrices, priceChanges};
+  milesBetween, fixedRouteFor, cleanPrices, priceChanges, inUse,
+  hasOwnPrices, nationalList, publicArea, areaFor, areasOverlap, cleanArea};

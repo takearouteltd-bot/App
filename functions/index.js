@@ -4564,6 +4564,10 @@ async function checkAppFare(rideId, ride) {
     distanceKm: Math.round(priced.distanceKm * 100) / 100,
     durationMinutes: Math.round(priced.durationMinutes),
     source: priced.source,
+    // Whose prices and which list (fleet.js appPricing): later changes to
+    // the trip are priced from the same ones.
+    tariff: raw.tariff || "day",
+    priceArea: raw.priceArea || null,
     at: FV.serverTimestamp(),
   };
   if (!Number.isFinite(price) || price < floor) {
@@ -4603,6 +4607,8 @@ async function checkAppFare(rideId, ride) {
     ...(ride.bidding === true ? {"fare.total": price} : {}),
     "fare.discountAmount": discountAmount,
     "fare.vatPercent": check.vatPercent,
+    "fare.tariff": check.tariff,
+    "fare.priceArea": check.priceArea,
     "currency": cfg.currency,
     "waitingPolicy": cfg.waiting,
     // A return trip: what waiting at the far end costs, and how much of the

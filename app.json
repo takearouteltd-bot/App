@@ -2,7 +2,7 @@
   "expo": {
     "name": "Take A Route",
     "slug": "takearoute",
-    "version": "1.0.55",
+    "version": "1.0.56",
     "orientation": "portrait",
     "icon": "./assets/app-icon.png",
     "scheme": "takearoute",
@@ -16,7 +16,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.takearoute.app",
-      "buildNumber": "52",
+      "buildNumber": "53",
       "googleServicesFile": "./GoogleService-Info.plist",
       "config": {
         "googleMapsApiKey": "AIzaSyD2FkUIMuw3hkXi827QxnI8W1w2XX_KGd8"
@@ -57,7 +57,7 @@
         "VIBRATE",
         "com.google.android.gms.permission.AD_ID"
       ],
-      "versionCode": 52,
+      "versionCode": 53,
       "blockedPermissions": [
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ]

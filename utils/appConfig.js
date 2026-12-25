@@ -253,6 +253,11 @@ export function normaliseAppConfig(raw) {
   return {
     currency: typeof data.currency === "string" && data.currency ? data.currency.toUpperCase() : DEFAULT_APP_CONFIG.currency,
     fares: mergeSection(DEFAULT_APP_CONFIG.fares, data.fares),
+    // TakeARoute's night and holiday prices and when they apply, as saved
+    // (utils/areaPrices.js). None until set in the dashboard.
+    nightFares: data.nightFares || {},
+    holidayFares: data.holidayFares || {},
+    tariffs: data.tariffs || {},
     waiting: mergeSection(DEFAULT_APP_CONFIG.waiting, data.waiting),
     dispatch: mergeSection(DEFAULT_APP_CONFIG.dispatch, data.dispatch),
     drivers: mergeSection(DEFAULT_APP_CONFIG.drivers, data.drivers),

@@ -192,10 +192,13 @@ module.exports = (deps) => {
    * @return {Promise<Object>} Raw config for fareFor.
    */
   async function pricingConfig(ride) {
-    // A fleet's phone job is priced at that fleet's own prices, if it has
-    // them (fleet.js withFleetPrices).
+    // The prices it was booked at: a fleet's phone job at that fleet's, for
+    // its pickup time; an app ride at those of its area (fleet.js).
+    const booked = toMillis(ride.pickupAt) ||
+      toMillis(ride.timestamps && ride.timestamps.createdAt) || null;
     const raw = ride.source === "phone" && typeof ride.fleetId === "string" ?
-      await shared.phonePricing(ride.fleetId) : await shared.rawConfig();
+      await shared.phonePricing(ride.fleetId, booked, ride.pickupLocation) :
+      await shared.bookedPricing(ride);
     const surge = Number(ride.fare && ride.fare.surgeMultiplier);
     return Object.assign({}, raw,
         {surge: {multiplier: surge >= 1 ? surge : 1}});

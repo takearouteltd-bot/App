@@ -39,6 +39,8 @@ import { biddingEnabled, minOffer, fareAtPrice } from '../../utils/bidding';
 import { MAX_STOPS } from '../../utils/stops';
 import { passengerForField, prettyPhone, savePassengerContact } from '../../utils/bookingFor';
 import { priceReturnTrip, priceTrip } from '../../utils/fares';
+import { pricesFor } from '../../utils/areaPrices';
+import { useAreaPricing } from '../../utils/useAreaPricing';
 import { returnTripsOn, returnWaitingTerms } from '../../utils/returnTrip';
 import { km } from '../../utils/fareSoFar';
 import { RIDE_CLASSES } from '../../constants/vehicleClasses';
@@ -147,7 +149,11 @@ export default function FareEstimationScreen({ route }) {
   const [wayBack, setWayBack] = useState(null);
   const [selectedRide, setSelectedRide] = useState('RouteMini');
   const [loading, setLoading] = useState(false);
-  const [routeCalculated, setRouteCalculated] = useState(false);
+  const [routeDone, setRouteCalculated] = useState(false);
+  // Prices by area and time of day: no price is shown, or bookable, until
+  // they are known.
+  const { pricing, ready: pricesReady, now } = useAreaPricing();
+  const routeCalculated = routeDone && pricesReady;
   // Google can fail or find nothing. Without this the button stayed on
   // "Working out your route…" for good, with no way out but Back.
   const [routeFailed, setRouteFailed] = useState(false);
@@ -229,7 +235,12 @@ export default function FareEstimationScreen({ route }) {
 
   /* ================= FARE =================
      Rates come from the admin dashboard (config/app), with the original values
-     as fallback. */
+     as fallback, or from the fleet whose area the pickup is in; Day, Night or
+     Holiday by the pickup time (utils/areaPrices.js). */
+  const prices = useMemo(
+    () => pricesFor(appConfig, pricing, origin, bookingLater ? pickupAtMs : now),
+    [appConfig, pricing, origin, bookingLater, pickupAtMs, now]
+  );
   const calculateFareDetails = useCallback(
     (rideType = 'RouteMini') => {
       const { vatPercent } = appConfig.fares;
@@ -239,12 +250,12 @@ export default function FareEstimationScreen({ route }) {
 
       const priced = returnTrip && wayBack
         ? priceReturnTrip(
-          appConfig.fares, rideType,
+          prices.fares, rideType,
           { distanceKm: distance - wayBack.distance, minutes: duration - wayBack.duration },
           { distanceKm: wayBack.distance, minutes: wayBack.duration },
           surge, wayPoints.length, Math.min(100, appConfig.returnTrips.pricePercent)
         )
-        : priceTrip(appConfig.fares, rideType, distance, duration, surge, wayPoints.length);
+        : priceTrip(prices.fares, rideType, distance, duration, surge, wayPoints.length);
       const { baseFare, distanceFare, timeFare, distanceInMiles } = priced;
       const fareBeforeVAT = priced.beforeVat;
 
@@ -257,6 +268,10 @@ export default function FareEstimationScreen({ route }) {
         vatPercent,
         discountAmount: Number((fareBeforeVAT - discountedFare).toFixed(2)),
         pricing: priced.pricing,
+        // Always written: tells the server this build prices by area and
+        // time of day (functions/fleet.js appPricing).
+        tariff: prices.tariff,
+        priceArea: prices.priceArea,
         firstMile: priced.firstMile,
         perMile: priced.perMile,
         // Always written: tells the server this build prices each mile on
@@ -287,7 +302,7 @@ export default function FareEstimationScreen({ route }) {
         subtotal: Number(discountedFare.toFixed(2)),
       };
     },
-    [distance, duration, wayBack, returnTrip, promoApplied, discount, appConfig, wayPoints.length]
+    [distance, duration, wayBack, returnTrip, promoApplied, discount, appConfig, prices, wayPoints.length]
   );
 
   /* ================= PROMO =================
@@ -772,6 +787,16 @@ export default function FareEstimationScreen({ route }) {
             </View>
           ) : null}
 
+          {routeCalculated && prices.tariff !== 'day' ? (
+            <View style={{ marginTop: SPACE[4] }}>
+              <Banner
+                tone="info"
+                icon={prices.tariff === 'night' ? 'moon-outline' : 'calendar-outline'}
+                body={`${prices.tariff === 'night' ? 'Night' : 'Holiday'} prices apply at your pickup time.`}
+              />
+            </View>
+          ) : null}
+
           {/* Vehicle class. Price updates with the selection. */}
           <ScrollView
             horizontal
@@ -1024,7 +1049,7 @@ export default function FareEstimationScreen({ route }) {
                 <Row label={`Way back · ${fare.returnMiles} mi`} value={money(fare.returnFare)} />
               ) : null}
               {minimumApplied ? (
-                <Row label="Minimum fare" value={money(appConfig.fares.minimumFare)} />
+                <Row label="Minimum fare" value={money(prices.fares.minimumFare)} />
               ) : null}
               {promoApplied ? (
                 <Row
