@@ -47,8 +47,9 @@ service cloud.firestore {
 
     match /config/{docId} {
       allow read: if signedIn();
-      // config/security (the two-step switch) only through setAdminTwoStep.
-      allow write: if isAdmin() && docId != "security";
+      // config/security (the two-step switch) only through setAdminTwoStep;
+      // config/pricing (prices by area) is kept by the server (fleet.js).
+      allow write: if isAdmin() && !(docId in ["security", "pricing"]);
     }
 
     /* ================= ADMIN MESSAGES ================= */

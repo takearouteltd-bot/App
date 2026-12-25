@@ -9,7 +9,7 @@
 // demo-tar. Run like fleet-e2e.mjs (see README).
 import { initializeApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from 'firebase/auth';
-import { getFirestore, connectFirestoreEmulator, addDoc, collection, doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { getFirestore, connectFirestoreEmulator, addDoc, collection, doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -473,6 +473,32 @@ await assert.rejects(setDoc(doc(D.db, 'driverLocations', drv),
 await updateDoc(doc(D.db, 'drivers', drv), { heading: 180, speedKph: 12 });
 await assert.rejects(updateDoc(doc(D.db, 'drivers', drv), { heading: '<img src=x onerror=alert(1)>' }), /permission/i);
 await assert.rejects(updateDoc(doc(D.db, 'drivers', drv), { speedKph: 'fast' }), /permission/i);
+
+step('prices by area (24 Dec 2026): a pickup in a fleet\'s area is checked against its prices; the app\'s copy is the server\'s');
+const own = Object.assign({}, ...['normal', 'priority', 'urgent', 'xl', 'executive', 'wheelchair'].map((c) => ({ [`${c}FirstMile`]: 20, [`${c}PerMile`]: 4 })));
+await adminSet('fleets/areafleet', { name: 'Area Cars', status: 'active', ownFares: true, fares: own, nightFares: {}, holidayFares: {}, tariffs: {} });
+await assert.rejects(R.call('adminSetFleetPricing', { fleetId: 'areafleet', pricesOff: true }), (e) => e.code === 'functions/permission-denied');
+await A.call('adminSetFleetPricing', { fleetId: 'areafleet', area: { center: REDDITCH, radiusKm: 5 } });
+const kept = (await getDoc(doc(R.db, 'config', 'pricing'))).data();
+assert.equal(kept.areas.length, 1); assert.equal(kept.areas[0].id, 'areafleet'); assert.ok(kept.bankHolidays.length);
+await assert.rejects(setDoc(doc(R.db, 'config', 'pricing'), { areas: [] }), /permission/i);
+await assert.rejects(setDoc(doc(A.db, 'config', 'pricing'), { areas: [] }), /permission/i);
+// This app at TakeARoute's price: refused. At the area's (20.00 + VAT): taken.
+id = await book(R, rider, REDDITCH, { tariff: 'day', priceArea: null, mileRates: [], stopCharge: 0 });
+r = await settled(id);
+assert.equal(val(r.status), 'cancelled'); assert.equal(val(r.cancelReason), 'price_changed');
+id = await book(R, rider, REDDITCH, { total: 24, tariff: 'day', priceArea: 'areafleet', mileRates: [], stopCharge: 0 });
+r = await settled(id);
+assert.equal(val(r.status), 'searching');
+assert.equal(val(r.priceCheck.mapValue.fields.priceArea), 'areafleet'); assert.equal(val(r.fare.mapValue.fields.tariff), 'day');
+await adminSet(`rides/${id}`, { status: 'completed' }, true);
+// An app from before this still books at TakeARoute's.
+id = await book(R, rider, REDDITCH);
+r = await settled(id);
+assert.equal(val(r.status), 'searching'); assert.equal(val(r.priceCheck.mapValue.fields.priceArea), null);
+await adminSet(`rides/${id}`, { status: 'completed' }, true);
+await A.call('adminSetFleetPricing', { fleetId: 'areafleet', pricesOff: true });
+assert.deepEqual((await getDoc(doc(R.db, 'config', 'pricing'))).data().areas, []);
 
 fake.close();
 console.log('ALL BOOKING CHECKS PASSED');
